@@ -1,6 +1,5 @@
 // StashNet Identify: asks StashNet's identify mode who is in a scene and lists the performers with a confidence.
-// Where: an extra button on every scene card (any page with scene cards: scenes, performer, studio, tag, group and
-// gallery pages, the front page) and an Identify tab on the scene page. Only Stash's own components and classes:
+// Where: an Identify tab on the scene page, and nowhere on the list pages. Only Stash's own components and classes:
 // no CSS file. Needs the StashNet plugin.
 (function () {
   "use strict";
@@ -10,12 +9,10 @@
   const PLUGIN = "stashnetidentify";
   const React = api.React;
   const h = React.createElement;
-  const { Button, ButtonGroup, Modal, Nav, Tab } = api.libraries.Bootstrap;
+  const { Button, Nav, Tab } = api.libraries.Bootstrap;
   const { Link } = api.libraries.ReactRouterDOM;
-  const { Icon, LoadingIndicator } = api.components;
-  const solid = api.libraries.FontAwesomeSolid;
-  const ICON = solid.faUserCheck || solid.faUserTag || solid.faIdCard;
-  const TAB = "scene-identify-panel";
+  const { LoadingIndicator } = api.components;
+      const TAB = "scene-identify-panel";
 
   // Stash's own GraphQL client, so the call goes the way Stash's do
   const apollo = api.utils.StashService.getClient();
@@ -152,16 +149,15 @@
       h("span", { title: "How closely the face matches" }, intl.formatNumber(match.score, { style: "percent", maximumFractionDigits: 0 })));
   }
 
-  // idle: a button; then the asking; then the performers with their confidence. `auto` asks at once.
-  function Identify({ scene, auto }) {
+  // idle: a button; then the asking; then the performers with their confidence
+  function Identify({ scene }) {
     const intl = api.libraries.Intl.useIntl();
-    const [state, setState] = React.useState(auto ? { loading: true } : {});
+    const [state, setState] = React.useState({});
     const ask = React.useCallback(() => {
       setState({ loading: true });
       identify(scene.id).then((answer) => setState({ answer }), () => setState({ failed: true }));
     }, [scene.id]);
-    React.useEffect(() => { if (auto) ask(); }, [auto, ask]);
-    React.useEffect(() => { if (!auto) setState({}); }, [auto, scene.id]);
+    React.useEffect(() => { setState({}); }, [scene.id]);
 
     const onScene = new Set((scene.performers || []).map((performer) => performer.id));
     const matches = state.answer && !state.answer.problem ? performersOf(state.answer) : [];
@@ -175,31 +171,6 @@
     } else body = h(Button, { variant: "secondary", onClick: ask }, "Identify performers with StashNet");
     return h("div", null, body, h("div", { className: "mt-3" }, h(Version)));
   }
-
-  function CardButton({ scene }) {
-    const on = useReady();
-    const [open, setOpen] = React.useState(false);
-    if (!on) return null;
-    return h(React.Fragment, null,
-      h(Button, { className: "minimal", title: "Identify performers (StashNet)", onClick: () => setOpen(true) }, h(Icon, { icon: ICON })),
-      open && h(Modal, { show: true, centered: true, onHide: () => setOpen(false) },
-        h(Modal.Header, { closeButton: true }, h(Modal.Title, null, scene.title || (scene.files?.[0]?.path || "").split(/[\\/]/).pop() || `Scene ${scene.id}`)),
-        h(Modal.Body, null, h(Identify, { scene, auto: true }))));
-  }
-
-  // Stash's scene card shows its button row only when the scene has tags, performers and so on, which a scene nobody
-  // identified yet hasn't: add the row then, and otherwise the button to the existing one
-  api.patch.after("SceneCard.Popovers", function (props, ...rest) {
-    const result = rest[rest.length - 1];  // React passes a second argument to components: the answer comes last
-    if (props.compact) return result;
-    const button = h(CardButton, { key: "stashnetidentify", scene: props.scene });
-    const parts = result?.props?.children?.props?.children;
-    const at = Array.isArray(parts) ? parts.findIndex((part) => part?.props?.className === "card-popovers") : -1;
-    if (at < 0) return h(React.Fragment, null, h("hr"), h(ButtonGroup, { className: "card-popovers" }, button));
-    const group = parts[at];
-    const grown = React.cloneElement(group, null, ...React.Children.toArray(group.props.children), button);
-    return h(React.Fragment, null, h(React.Fragment, null, ...parts.map((part, i) => (i === at ? grown : part))));
-  });
 
   function TabLink() {
     return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "Identify")) : null;
