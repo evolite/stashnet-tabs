@@ -1,18 +1,17 @@
 // StashNet Identify: asks StashNet's identify mode who is in a scene and lists the performers with a confidence.
-// Where: an Identify tab on the scene page, and nowhere on the list pages. Only Stash's own components and classes:
+// Where: an ID tab on the scene page, and nowhere on the list pages. Only Stash's own components and classes:
 // no CSS file. Needs the StashNet plugin.
 (function () {
   "use strict";
   const api = window.PluginApi;
   if (!api?.patch || !api.libraries?.Bootstrap) return;
 
-  const PLUGIN = "stashnetidentify";
   const React = api.React;
   const h = React.createElement;
   const { Button, Nav, Tab } = api.libraries.Bootstrap;
   const { Link } = api.libraries.ReactRouterDOM;
   const { LoadingIndicator } = api.components;
-      const TAB = "scene-identify-panel";
+  const TAB = "scene-identify-panel";
 
   // Stash's own GraphQL client, so the call goes the way Stash's do
   const apollo = api.utils.StashService.getClient();
@@ -85,19 +84,22 @@
 
   const stashnet = stashNetClient(run);
 
-  // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the scene with the time
-  // it is at, so StashNet also reads the 12 seconds around it
+  // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the item with the time it
+  // is at, so StashNet also reads the 12 seconds around it. A picture sends itself; a clip or scene its playhead too.
   const MAX_EDGE = 1280;
-  function identify(sceneId) {
-    const video = document.querySelector(".VideoPlayer video");
-    const args = { mode: "identify", item: { type: "scene", id: sceneId } };
-    if (video) args.item.at = video.currentTime;
-    if (video && video.readyState >= 2 && video.videoWidth > 0) {
-      const scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
+  function identify(type, id) {
+    const media = document.querySelector(".VideoPlayer video, .image-container video, .image-container img");
+    const args = { mode: "identify", item: { type, id } };
+    const video = media?.tagName === "VIDEO";
+    if (video) args.item.at = media.currentTime;
+    const width = video ? media.videoWidth : media?.naturalWidth;
+    const height = video ? media.videoHeight : media?.naturalHeight;
+    if (media && width > 0 && (video ? media.readyState >= 2 : media.complete)) {
+      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
       const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
       args.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
     }
     return stashnet.ask(args);
@@ -127,15 +129,6 @@
     return on;
   }
 
-  let versionAsked = null;
-  const version = () => versionAsked || (versionAsked = apollo.query({ query: api.libraries.Apollo.gql("{ plugins { id version } }"), fetchPolicy: "no-cache" })
-    .then((result) => result.data.plugins.find((plugin) => plugin.id === PLUGIN)?.version, () => null));
-  function Version() {
-    const [shown, setShown] = React.useState(null);
-    React.useEffect(() => { version().then(setShown); }, []);
-    return shown ? h("small", { className: "text-muted" }, `StashNet Identify ${shown}`) : null;
-  }
-
   function Problem({ problem, failed }) {
     if (failed) {
       return h("p", { className: "text-warning" }, "StashNet didn't answer. Is the StashNet plugin installed and enabled? You can do that in ",
@@ -155,40 +148,48 @@
   }
 
   // idle: a button; then the asking; then the performers with their confidence
-  function Identify({ scene }) {
+  function Identify({ type, item }) {
     const intl = api.libraries.Intl.useIntl();
     const [state, setState] = React.useState({});
     const ask = React.useCallback(() => {
       setState({ loading: true });
-      identify(scene.id).then((answer) => setState({ answer }), () => setState({ failed: true }));
-    }, [scene.id]);
-    React.useEffect(() => { setState({}); }, [scene.id]);
+      identify(type, item.id).then((answer) => setState({ answer }), () => setState({ failed: true }));
+    }, [item.id]);
+    React.useEffect(() => { setState({}); }, [item.id]);
 
-    const onScene = new Set((scene.performers || []).map((performer) => performer.id));
+    const onScene = new Set((item.performers || []).map((performer) => performer.id));
     const matches = state.answer && !state.answer.problem ? performersOf(state.answer) : [];
     let body;
-    if (state.loading) body = h(LoadingIndicator, { message: "StashNet is looking at the scene…" });
+    if (state.loading) body = h(LoadingIndicator, { message: "StashNet is looking…" });
     else if (state.failed || state.answer?.problem) body = h(Problem, { problem: state.answer?.problem, failed: state.failed });
     else if (state.answer) {
       body = matches.length
         ? h("ul", { className: "list-unstyled mb-0" }, matches.map((match) => h(PerformerRow, { key: match.id, match, onScene: onScene.has(match.id), intl })))
-        : h("p", null, "StashNet found nobody it knows in this scene.");
+        : h("p", null, "StashNet found nobody it knows here.");
     }
     // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
     const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify Performer");
-    return h("div", null, body, h("div", { className: "mt-3" }, button, h(Version)));
+    return h("div", null, body, h("div", { className: "mt-3" }, button));
   }
 
   function TabLink() {
-    return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "Identify Performer")) : null;
+    return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "ID")) : null;
   }
   function TabPane({ scene }) {
-    return useReady() ? h(Tab.Pane, { eventKey: TAB }, h(Identify, { scene })) : null;
+    return useReady() ? h(Tab.Pane, { eventKey: TAB }, h(Identify, { type: "scene", item: scene })) : null;
   }
   api.patch.before("ScenePage.Tabs", function (props) {
     return [{ ...props, children: h(React.Fragment, null, props.children, h(TabLink, { key: "stashnetidentify" })) }];
   });
   api.patch.before("ScenePage.TabContent", function (props) {
     return [{ ...props, children: h(React.Fragment, null, props.children, h(TabPane, { key: "stashnetidentify", scene: props.scene })) }];
+  });
+
+  // an image page has no tabs to add to: the Identify Performer section goes under its details
+  function ImageIdentify({ image }) {
+    return useReady() ? h("div", { className: "mt-3" }, h("h5", null, "Identify Performer"), h(Identify, { type: "image", item: image })) : null;
+  }
+  api.patch.after("ImageDetailPanel", function (props, ...rest) {
+    return h(React.Fragment, null, rest[rest.length - 1], h(ImageIdentify, { key: "stashnetidentify", image: props.image }));
   });
 })();
