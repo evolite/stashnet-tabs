@@ -138,33 +138,48 @@
     return h("p", { className: "text-warning" }, text, docs && h(React.Fragment, null, " ", h("a", { href: docs, target: "_blank", rel: "noreferrer" }, "How to fix this")));
   }
 
-  function PerformerRow({ match, onScene, intl }) {
+  // one row per performer; the button is always there, so the rows share a grid: Add, or why it can't be
+  function PerformerRow({ match, type, onItem, add, intl }) {
     const name = match.local
       ? h(Link, { to: `/performers/${match.id}` }, match.name)
       : h("span", null, match.name, " ", h("span", { className: "text-muted" }, "(not in Stash)"));
     return h("li", { className: "d-flex justify-content-between align-items-center mb-2" },
-      h("span", null, name, match.disambiguation && h("span", { className: "text-muted" }, ` (${match.disambiguation})`), onScene && h("span", { className: "text-muted" }, " · already on this scene")),
-      h("span", { title: "How closely the face matches" }, intl.formatNumber(match.score, { style: "percent", maximumFractionDigits: 0 })));
+      h("span", null, name, match.disambiguation && h("span", { className: "text-muted" }, ` (${match.disambiguation})`)),
+      h("span", { className: "d-flex align-items-center" },
+        h(Button, { variant: "secondary", size: "sm", className: "mr-3", disabled: onItem || !match.local, onClick: () => add(match) }, onItem ? `On this ${type}` : `Add to ${type}`),
+        h("span", { title: "How closely the face matches" }, intl.formatNumber(match.score, { style: "percent", maximumFractionDigits: 0 }))));
   }
 
   // idle: a button; then the asking; then the performers with their confidence
   function Identify({ type, item }) {
     const intl = api.libraries.Intl.useIntl();
     const [state, setState] = React.useState({});
+    const [added, setAdded] = React.useState(() => new Set());
+    const toast = api.hooks.useToast();
+    const [updateScene] = api.GQL.useSceneUpdateMutation();
+    const [updateImage] = api.GQL.useImageUpdateMutation();
+    // Stash's own update, which keeps the performers already on it (the update replaces the list)
+    const add = (match) => {
+      const ids = [...new Set([...(item.performers || []).map((performer) => performer.id), ...added, match.id])];
+      const update = type === "scene" ? updateScene : updateImage;
+      update({ variables: { input: { id: item.id, performer_ids: ids } } }).then(
+        () => { setAdded(new Set(added).add(match.id)); toast.success(`Added ${match.name} to the ${type}`); },
+        (error) => toast.error(error));
+    };
     const ask = React.useCallback(() => {
       setState({ loading: true });
       identify(type, item.id).then((answer) => setState({ answer }), () => setState({ failed: true }));
     }, [item.id]);
-    React.useEffect(() => { setState({}); }, [item.id]);
+    React.useEffect(() => { setState({}); setAdded(new Set()); }, [item.id]);
 
-    const onScene = new Set((item.performers || []).map((performer) => performer.id));
+    const onItem = new Set([...(item.performers || []).map((performer) => performer.id), ...added]);
     const matches = state.answer && !state.answer.problem ? performersOf(state.answer) : [];
     let body;
     if (state.loading) body = h(LoadingIndicator, { message: "StashNet is looking…" });
     else if (state.failed || state.answer?.problem) body = h(Problem, { problem: state.answer?.problem, failed: state.failed });
     else if (state.answer) {
       body = matches.length
-        ? h("ul", { className: "list-unstyled mb-0" }, matches.map((match) => h(PerformerRow, { key: match.id, match, onScene: onScene.has(match.id), intl })))
+        ? h("ul", { className: "list-unstyled mb-0" }, matches.map((match) => h(PerformerRow, { key: match.id, match, type, onItem: onItem.has(match.id), add, intl })))
         : h("p", null, "StashNet found nobody it knows here.");
     }
     // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
