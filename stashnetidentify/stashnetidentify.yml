@@ -1,5 +1,5 @@
 name: StashNet Identify
-description: "Who's in this scene? Runs StashNet's performer identification on any scene card or scene page and lists the performers with how confident it is. Needs the StashNet plugin."
+description: "Identify Performer: runs StashNet's performer identification on the frame on screen in a scene and lists the performers with how confident it is. Needs the StashNet plugin."
 url: https://github.com/evolite/stashnetidentify
 version: 0.1.0
 ui:

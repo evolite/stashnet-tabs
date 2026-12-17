@@ -175,12 +175,12 @@
         : h("p", null, "StashNet found nobody it knows in this scene.");
     }
     // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
-    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify performers at this moment");
+    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify Performer");
     return h("div", null, body, h("div", { className: "mt-3" }, button, h(Version)));
   }
 
   function TabLink() {
-    return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "Identify")) : null;
+    return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "Identify Performer")) : null;
   }
   function TabPane({ scene }) {
     return useReady() ? h(Tab.Pane, { eventKey: TAB }, h(Identify, { scene })) : null;
