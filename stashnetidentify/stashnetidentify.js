@@ -85,17 +85,22 @@
 
   const stashnet = stashNetClient(run);
 
-  // StashNet is asked at most once per scene in ten minutes; a problem or a failure isn't kept
-  const KEEP_MS = 10 * 60 * 1000, KEEP_MAX = 50;
-  const answers = new Map();
+  // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the scene with the time
+  // it is at, so StashNet also reads the 12 seconds around it
+  const MAX_EDGE = 1280;
   function identify(sceneId) {
-    const kept = answers.get(sceneId);
-    if (kept && Date.now() - kept.at < KEEP_MS) return kept.asked;
-    const asked = stashnet.ask({ mode: "identify", item: { type: "scene", id: sceneId } });
-    answers.set(sceneId, { at: Date.now(), asked });
-    if (answers.size > KEEP_MAX) answers.delete(answers.keys().next().value);
-    asked.then((answer) => { if (answer.problem) answers.delete(sceneId); }, () => answers.delete(sceneId));
-    return asked;
+    const video = document.querySelector(".VideoPlayer video");
+    const args = { mode: "identify", item: { type: "scene", id: sceneId } };
+    if (video) args.item.at = video.currentTime;
+    if (video && video.readyState >= 2 && video.videoWidth > 0) {
+      const scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      args.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }
+    return stashnet.ask(args);
   }
 
   // one row per performer: the best of all faces
@@ -168,8 +173,10 @@
       body = matches.length
         ? h("ul", { className: "list-unstyled mb-0" }, matches.map((match) => h(PerformerRow, { key: match.id, match, onScene: onScene.has(match.id), intl })))
         : h("p", null, "StashNet found nobody it knows in this scene.");
-    } else body = h(Button, { variant: "secondary", onClick: ask }, "Identify performers with StashNet");
-    return h("div", null, body, h("div", { className: "mt-3" }, h(Version)));
+    }
+    // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
+    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify performers at this moment");
+    return h("div", null, body, h("div", { className: "mt-3" }, button, h(Version)));
   }
 
   function TabLink() {
