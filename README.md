@@ -7,6 +7,11 @@ mode and lists the performers with how closely each face matches.
 - **Image page** (e.g. `/images/330`): an *ID* tab too, drawn into Stash's own tab bar.
 
 Only Stash's own components and classes: no CSS. It needs the StashNet plugin (identify mode); without it the buttons
-stay hidden. StashNet is asked once per scene in ten minutes. Nothing is written to your library.
+stay hidden.
+
+Each performer found shows their picture, the sites they're from (StashDB, FansDB, …) and **Add to scene / image**.
+One StashNet knows only from a performer index (*not in Stash*) gets **Create and add**: a performer already in your
+Stash with that stash ID is used, otherwise it is created with its name, picture and stash IDs, then added, just as
+StashGifs' *Who's this?* does. Nothing is written until you press a button.
 
 Install: copy `stashnetidentify/` into Stash's plugins folder and reload plugins.
