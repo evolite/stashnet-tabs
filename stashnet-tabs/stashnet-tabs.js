@@ -11,6 +11,11 @@
   const { Button, Nav, Tab } = api.libraries.Bootstrap;
   const { Link } = api.libraries.ReactRouterDOM;
   const { LoadingIndicator } = api.components;
+  const PLUGIN = "stashnet-tabs";
+  const OLD_PLUGIN = "lookalikes";  // the Same Type plugin, now the performer page's Similar tab
+  const { useState, useEffect, useMemo, useContext } = React;
+  const { gql, useApolloClient } = api.libraries.Apollo;
+  const { ButtonGroup } = api.libraries.Bootstrap;
   const TAB = "scene-stashnet-id-panel";
 
   // Stash's own GraphQL client, so the call goes the way Stash's do
@@ -242,6 +247,348 @@
     return h("div", null, body, h("div", { className: "mt-3" }, button));
   }
 
+  const KEEP_MS = 10 * 60 * 1000;
+  const KEEP_MOST = 50;
+  const answers = new Map();  // the question as text -> { at, asked }
+
+  // StashNet's answer to a question ({mode, ...}), asked once and kept a while
+  function askStashNet(question) {
+    const key = JSON.stringify(question);
+    const kept = answers.get(key);
+    if (kept && Date.now() - kept.at < KEEP_MS) return kept.asked;
+    const asked = stashnet.ask(question)
+      .catch((error) => stashnet.health().then((health) => {
+        if (stashnet.can(health, question.mode)) throw error;
+        return { problem: "too_old" };
+      }, () => ({ problem: "missing" })))
+      .catch((error) => { console.error("[StashNet Tabs]", error); return { problem: "failed" }; })
+      .then((answer) => {
+        if (!answer || answer.problem) answers.delete(key);
+        return answer || { problem: "failed" };
+      });
+    answers.delete(key);
+    answers.set(key, { at: Date.now(), asked });
+    if (answers.size > KEEP_MOST) answers.delete(answers.keys().next().value);
+    return asked;
+  }
+
+  // What StashNet can't tell by face it may still tell by profile: { answer, problem: why not by face }. The answer
+  // before stays until the next is there, and `question` is null while it isn't known yet.
+  function useSimilar(question) {
+    const [found, setFound] = useState(null);
+    const asked = question && JSON.stringify(question);
+    useEffect(() => {
+      if (!asked) return undefined;
+      let live = true;
+      const wanted = JSON.parse(asked);
+      askStashNet({ mode: "performer", ...wanted }).then(async (answer) => {
+        const byFace = wanted.traits.includes("face");
+        if (!answer.problem || !byFace || STASHNET_STATES[answer.problem]) return { answer, problem: answer.problem };
+        const byProfile = await askStashNet({ mode: "performer", ...wanted, traits: wanted.traits.filter((t) => t !== "face") });
+        return { answer: byProfile, problem: answer.problem };
+      }).then((next) => { if (live) setFound({ ...next, asked }); });
+      return () => { live = false; };
+    }, [asked]);
+    return { ...found, waiting: found?.asked !== asked };
+  }
+
+
+  const stored = (key, fallback) => {
+    try { return JSON.parse(localStorage.getItem(`${PLUGIN}-${key}`)) ?? fallback; } catch { return fallback; }
+  };
+  const store = (key, value) => {
+    try { localStorage.setItem(`${PLUGIN}-${key}`, JSON.stringify(value)); } catch { }
+  };
+
+  // What counts, as the tags name it: all on, until someone clicks one off
+  const TAGS = [["face", "Face"], ["gender", "Gender"], ["ethnicity", "Ethnicity"], ["height", "Height"], ["age", "Age"],
+    ["bust", "Breast size"], ["body", "Body"], ["hair", "Hair"], ["eyes", "Eyes"], ["fake", "Fake/natural"]];
+  const FACTS = ["gender", "ethnicity", "height", "age", "bust"];  // have to match; the others rank who does
+
+  // the question for StashNet with the tags in `off` not counting: gender is asked as genders, the rest are traits
+  function question({ id, gender }, off, limit) {
+    const on = TAGS.map(([key]) => key).filter((key) => !off.includes(key));
+    return { item: { type: "performer", id }, limit, genders: gender && on.includes("gender") ? [gender] : [],
+      traits: on.filter((key) => key !== "gender") };
+  }
+
+  const percent = (match) => `${Math.round(match * 100)}%`;
+  const estimated = (pictures) => (pictures ? `estimated from ${pictures} picture${pictures === 1 ? "" : "s"}` : "estimated");
+
+  function apartWords(apart, unit, more, less) {
+    const n = Math.round(Math.abs(apart));
+    return n ? `${n} ${unit(n)} ${apart > 0 ? more : less}` : "";
+  }
+
+  // "height matches (94%, 5 cm taller)": how well, then what else there is to say
+  const matches = (what, match, ...more) => `${what} (${[percent(match), ...more.filter(Boolean)].join(", ")})`;
+
+  // one reason of StashNet's answer, in words; a trait that has to be the same is just the same
+  const REASONS = {
+    face: ({ match }) => matches("face matches", match),
+    ethnicity: () => "same ethnicity",
+    height: ({ apart, match }) => matches("height matches", match, apartWords(apart, () => "cm", "taller", "shorter")),
+    age: ({ apart, match }) => matches("age matches", match, apartWords(apart, (n) => (n === 1 ? "year" : "years"), "older", "younger")),
+    bust: ({ match, guessed, pictures }) => matches("cup size matches", match, guessed && estimated(pictures)),
+    body: ({ match }) => matches("body matches", match),
+    hair: () => "same hair",
+    eyes: () => "same eyes",
+    fake: ({ value }) => `${value} too`,
+  };
+
+  const LEAST = 0.5;  // a trait matched less well than this isn't worth naming; the face always is: it's why they're here
+
+  // a newer StashNet's reason that isn't known here is left out, and so is one that hardly matches
+  function sentence(why) {
+    const text = why.filter((reason) => reason.trait === "face" || !(reason.match < LEAST))
+      .flatMap((reason) => REASONS[reason.trait]?.(reason) ?? []).join(" · ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+  // breast size, US then international: "34DD (EU 75E), 36-24-35" from measurements,
+  // "DD cup (EU E), estimated from 2 pictures" from a guess; the EU size only where it reads differently
+  function bustWords(bust, body) {
+    const eu = bust.eu && bust.eu !== bust.us ? ` (EU ${bust.eu})` : "";
+    if (bust.guessed) return `${bust.us} cup${eu}, ${estimated(bust.pictures)}`;
+    return `${bust.us}${eu}${body ? `, ${body.map(Math.round).join("-")}` : ""}`;
+  }
+
+  // StashNet's facts of the performer asked about, in words, every one it knows:
+  // "Caucasian · 26 years old · 165 cm · D cup, estimated from 2 pictures · brunette hair · blue eyes · natural breasts"
+  function factsLine({ ethnicity, age, height, bust, body, hair, eyes, fake } = {}) {
+    return [ethnicity && capital(ethnicity), age && `${age} years old`, height && `${height} cm`,
+      bust ? bustWords(bust, body) : body && `${body.map(Math.round).join("-")}`,
+      hair && `${hair} hair`, eyes && `${eyes} eyes`, fake && `${fake} breasts`]
+      .filter(Boolean).join(" · ");
+  }
+
+  // who to show of StashNet's answer, in its order: never those you said aren't the same type (0); those you said are
+  // (1) even past the first `most`, when StashNet answers them
+  function choose(people, said, most) {
+    return people.filter((p) => said[p.id] !== 0).filter((p, i) => i < most || said[p.id] === 1);
+  }
+
+  // Your own say on a pair: 1 they're the same type, 0 they aren't. Kept as one JSON text in the plugin's settings in
+  // Stash, {"107|134": 1}, so every browser has it and the library isn't touched.
+  const JUDGED = gql(`query StashNetTabsJudged { configuration { plugins(include: ["${PLUGIN}", "${OLD_PLUGIN}"]) } }`);
+  const JUDGE = gql(`mutation StashNetTabsJudge($input: Map!) { configurePlugin(plugin_id: "${PLUGIN}", input: $input) }`);
+  const judging = { pairs: null, listeners: new Set(), last: Promise.resolve() };
+
+  // the same key whichever way round: the smaller id first
+  const pairKey = (a, b) => [String(a), String(b)].sort((x, y) => x.length - y.length || (x < y ? -1 : 1)).join("|");
+
+  const tellJudged = (pairs) => {
+    judging.pairs = pairs;
+    judging.listeners.forEach((listener) => listener(pairs));
+  };
+  // this plugin's settings. Until a say is saved here, the says are those made in the Same Type plugin, which this tab
+  // replaces
+  const readJudged = (client) => client.query({ query: JUDGED, fetchPolicy: "network-only" }).then(({ data }) => {
+    const own = data.configuration.plugins?.[PLUGIN] || {};
+    const old = data.configuration.plugins?.[OLD_PLUGIN]?.judged;
+    return !own.judged && old ? { ...own, judged: old } : own;
+  });
+  function pairsIn(settings) {
+    if (!settings.judged) return {};
+    return JSON.parse(settings.judged);  // a text that doesn't read fails the save, rather than losing what it held
+  }
+
+  // the pair with `value` (1, 0, or null for no say), without changing `pairs`
+  function withPair(pairs, key, value) {
+    const { [key]: _, ...rest } = pairs;
+    return value === null ? rest : { ...rest, [key]: value };
+  }
+
+  // shown at once, saved one after another: each save reads what's there first, as another browser may have added some
+  function judge(client, key, value) {
+    const before = judging.pairs?.[key] ?? null;
+    tellJudged(withPair(judging.pairs || {}, key, value));
+    const save = async () => {
+      const settings = await readJudged(client);
+      const pairs = withPair(pairsIn(settings), key, value);
+      await client.mutate({ mutation: JUDGE, variables: { input: { ...settings, judged: JSON.stringify(pairs) } } });
+    };
+    const saved = judging.last.then(save).catch((error) => {
+      tellJudged(withPair(judging.pairs, key, before));
+      throw error;
+    });
+    judging.last = saved.catch(() => {});
+    return saved;
+  }
+
+  // { said: {other id: 1 or 0}, say(other, value) } of one performer; said is {} until the says are read
+  function useJudged(id) {
+    const client = useApolloClient();
+    const toast = api.hooks.useToast();
+    const [pairs, setPairs] = useState(judging.pairs);
+    useEffect(() => {
+      judging.listeners.add(setPairs);
+      if (!judging.pairs) {
+        readJudged(client).then((settings) => { if (!judging.pairs) tellJudged(pairsIn(settings)); })
+          .catch((error) => { console.error("[StashNet Tabs]", error); if (!judging.pairs) tellJudged({}); });
+      }
+      return () => { judging.listeners.delete(setPairs); };
+    }, [client]);
+    const said = useMemo(() => Object.fromEntries(Object.entries(pairs || {}).flatMap(([key, value]) => {
+      const [a, b] = key.split("|");
+      return a === String(id) ? [[b, value]] : b === String(id) ? [[a, value]] : [];
+    })), [pairs, id]);
+    const say = (other, value) => judge(client, pairKey(id, other), value).catch((error) => {
+      console.error("[StashNet Tabs]", error);
+      toast.error(new Error("Stash couldn't save that. Try again."));
+    });
+    return { said, say };
+  }
+
+  // the two buttons on a card: pressing the one that's on takes it back
+  function Verdict({ reason }) {
+    const { Icon } = api.components;
+    const { FontAwesomeSolid: solid, FontAwesomeRegular: regular } = api.libraries;
+    const button = (value, icon, title) => {
+      const on = reason.said === value;
+      return h(Button, { className: `minimal stashnet-tabs-similar-say${on ? " text-primary" : ""}`, title, "aria-label": title, "aria-pressed": on,
+        onClick: () => reason.say(on ? null : value) }, h(Icon, { icon: (on ? solid : regular)[icon] }));
+    };
+    return h("div", { className: "stashnet-tabs-similar-verdict" },
+      button(1, "faThumbsUp", "Same type"), button(0, "faThumbsDown", "Not the same type"));
+  }
+
+  // why each performer shown is there ({id: { why, same, said, say }}), for the patches below; null outside the tab
+  const Reasons = React.createContext(null);
+
+  function Why({ id }) {
+    const reason = useContext(Reasons)?.[id];
+    return reason ? h(React.Fragment, null, h("div", { className: "stashnet-tabs-similar-why" }, reason.why), h(Verdict, { reason })) : null;
+  }
+
+  function SamePerson({ id }) {
+    return useContext(Reasons)?.[id]?.same
+      ? h("span", { className: "stashnet-tabs-similar-same badge badge-warning" }, "Possibly the same person") : null;
+  }
+
+  // Stash's own performer card, with our line and badge in it
+  const withOurs = (Ours) => (...args) => {
+    const [{ performer }] = args;
+    return h(React.Fragment, null, args[args.length - 1], h(Ours, { id: performer.id }));
+  };
+  api.patch.after("PerformerCard.Details", withOurs(Why));
+  api.patch.after("PerformerCard.Overlays", withOurs(SamePerson));
+
+  const MOST = 12;
+  const STASHNET_STATES = {
+    missing: ["Similar needs StashNet, which compares the performers. Install it from Settings → Plugins.", STASHNET_DOCS],
+    too_old: ["Similar needs a newer StashNet. Update it in Settings → Plugins.", null],
+    failed: ["StashNet couldn't compare performers just now. Stash's log says why.", null],
+  };
+
+  function Notice({ problem }) {
+    const [text, docs] = STASHNET_STATES[problem] || Object.values(stashNetProblem(problem));
+    return h("div", { className: "stashnet-tabs-similar-notice text-muted" }, text,
+      docs && h(React.Fragment, null, " ", h("a", { href: docs, target: "_blank", rel: "noopener noreferrer" }, "Read more")),
+      !STASHNET_STATES[problem] && h(React.Fragment, null, docs ? " · " : " ", h(Link, { to: STASHNET_PATH }, "Open StashNet")));
+  }
+
+  function Tags({ off, setOff, known, name }) {
+    const flip = (key) => setOff(off.includes(key) ? off.filter((t) => t !== key) : [...off, key]);
+    return h(ButtonGroup, { className: "stashnet-tabs-similar-tags", "aria-label": "What counts" }, TAGS.map(([key, label]) => {
+      const empty = !known.includes(key);
+      const on = !empty && !off.includes(key);
+      const missing = `Stash has no ${["bust", "body"].includes(key) ? "measurements" : label.toLowerCase()} for ${name}`;
+      return h(Button, { key, variant: on ? "primary" : "secondary", "aria-pressed": on, disabled: empty,
+        title: empty ? missing : FACTS.includes(key) ? "Has to match" : "The better it matches, the higher up", onClick: () => flip(key) }, label);
+    }));
+  }
+
+  // Stash's own performer grid with the performers found, in order. There's nothing to do with a selection here, so
+  // the cards' checkboxes are hidden (stashnet-tabs.css)
+  const NONE = new Set();
+  function Yours({ found, nobody }) {
+    const { PerformerCardGrid, LoadingIndicator } = api.components;
+    const ids = found.map((p) => Number(p.id));
+    const { data, previousData } = api.GQL.useFindPerformersQuery({ variables: { performer_ids: ids, filter: { per_page: -1 } }, skip: !ids.length });
+    const reasons = useMemo(() => Object.fromEntries(found.map((p) => [p.id, p])), [found]);
+    if (!found.length) return h("div", { className: "text-muted text-center" }, nobody);
+    const full = new Map(((data || previousData)?.findPerformers.performers || []).map((p) => [p.id, p]));
+    if (!full.size) return h(LoadingIndicator);
+    return h(Reasons.Provider, { value: reasons }, h(PerformerCardGrid, {
+      performers: found.filter((p) => full.has(p.id)).map((p) => full.get(p.id)),
+      selectedIds: NONE, zoomIndex: 0, onSelectChange: () => {},
+    }));
+  }
+
+  // the tags clicked off in the Same Type plugin, until some are here
+  function oldOff() {
+    try { return JSON.parse(localStorage.getItem(`${OLD_PLUGIN}-off`)) || []; } catch { return []; }
+  }
+
+  function Similar({ performer }) {
+    const { LoadingIndicator } = api.components;
+    const [off, setOff] = useState(() => stored("off", oldOff()));  // the tags that don't count
+    const { said, say } = useJudged(performer.id);
+    useEffect(() => store("off", off), [off]);
+
+    const { answer, problem, waiting } = useSimilar(question(performer, off, MOST * 3));
+    const facts = answer?.facts;
+    const found = useMemo(() => {
+      return choose(answer?.matches || [], said, MOST).map((p) => ({
+        ...p, why: sentence(p.why), said: said[p.id], say: (value) => say(p.id, value) }));
+    }, [answer, said]);
+
+    const ready = answer && !answer.problem;
+    const known = TAGS.map(([key]) => key).filter((key) => (key === "face" ? !problem
+      : key === "gender" ? performer.gender : !facts || key in facts));
+    const bare = ready && facts && (problem || off.includes("face")) && !Object.keys(facts).length;
+    const nobody = known.every((key) => off.includes(key)) ? "Turn on a tag to compare by."
+      : `Nobody in your library matches ${performer.name} on all of this. Click a tag off to look wider.`;
+    return h("div", { className: "stashnet-tabs-similar" },
+      h(Tags, { off, setOff, known, name: performer.name }),
+      factsLine(facts ?? undefined) && h("div", { className: "stashnet-tabs-similar-facts small text-muted" }, `${performer.name}: ${factsLine(facts)}`),
+      problem && h(Notice, { problem }),
+      !ready && waiting && h(LoadingIndicator),
+      bare && h("div", { className: "text-muted" },
+        `${performer.name} has no ethnicity, height, birthdate or measurements filled in, so there's nothing to compare. Fill in a few with Edit.`),
+      ready && h("div", { className: waiting ? "stashnet-tabs-similar-waiting" : undefined, "aria-busy": waiting },
+        !bare && h(Yours, { found, nobody })));
+  }
+
+  // Stash has no slot for a performer tab, so its tab bar is rendered as it is and gets one more Tab. `original` is
+  // Stash's own tabs component: called here, its hooks are this component's, always the same ones. The bar keeps its
+  // own props, so another plugin looking for it the same way still finds it.
+  const SIMILAR = "stashnet-tabs-similar";
+  function TabsWithOurs({ stashnetTabsBar: original, ...given }) {
+    const [openFor, setOpenFor] = useState(null);
+    const tabs = original(given);
+    if (!React.isValidElement(tabs) || typeof tabs.props.onSelect !== "function") return tabs;
+    // another tab opening by a keyboard shortcut closes ours too
+    const here = `${given.performer.id} ${tabs.props.activeKey}`;
+    const open = openFor === here;
+    const select = (key, event) => {
+      setOpenFor(key === SIMILAR ? here : null);
+      if (key !== SIMILAR) tabs.props.onSelect(key, event);
+    };
+    return React.cloneElement(tabs, { activeKey: open ? SIMILAR : tabs.props.activeKey, onSelect: select },
+      ...React.Children.toArray(tabs.props.children),
+      h(Tab, { key: SIMILAR, eventKey: SIMILAR, title: "Similar" }, h(Similar, { key: given.performer.id, performer: given.performer })));
+  }
+
+  const isTabs = ({ type, props }) => typeof type === "function" && !type.prototype?.isReactComponent
+    && Boolean(props.performer) && "tabKey" in props && "abbreviateCounter" in props;
+
+  // the page as Stash made it, with its tabs swapped for ours; the same node when they aren't in it
+  function swapTabs(node) {
+    if (Array.isArray(node)) {
+      const next = node.map(swapTabs);
+      return next.some((child, i) => child !== node[i]) ? next : node;
+    }
+    if (!React.isValidElement(node)) return node;
+    if (isTabs(node)) return h(TabsWithOurs, { ...node.props, stashnetTabsBar: node.type });
+    const next = swapTabs(node.props.children);
+    if (next === node.props.children) return node;
+    return Array.isArray(next) ? React.cloneElement(node, undefined, ...next) : React.cloneElement(node, undefined, next);
+  }
+  api.patch.after("PerformerPage", (...args) => swapTabs(args[args.length - 1]));
   function TabLink() {
     return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "ID")) : null;
   }

@@ -1,0 +1,46 @@
+.stashnet-tabs-similar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+
+/* the answer before stays, dimmed, until the next is there */
+.stashnet-tabs-similar-waiting {
+  opacity: 0.5;
+}
+
+.stashnet-tabs-similar-tags {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.stashnet-tabs-similar-tags .btn {
+  flex-grow: 0;
+}
+
+/* nothing to do with a selection here */
+.stashnet-tabs-similar .card-check {
+  display: none;
+}
+
+.stashnet-tabs-similar-why {
+  font-size: 0.875rem;
+  margin-top: 0.25rem;
+}
+
+.stashnet-tabs-similar-verdict {
+  display: flex;
+  gap: 0.25rem;
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+
+.stashnet-tabs-similar-same {
+  bottom: 0.5rem;
+  left: 0.5rem;
+  position: absolute;
+  right: 0.5rem;
+  white-space: normal;
+  z-index: 2;
+}

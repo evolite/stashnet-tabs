@@ -10,6 +10,11 @@
   const { Button, Nav, Tab } = api.libraries.Bootstrap;
   const { Link } = api.libraries.ReactRouterDOM;
   const { LoadingIndicator } = api.components;
+  const PLUGIN = "stashnet-tabs";
+  const OLD_PLUGIN = "lookalikes";  // the Same Type plugin, now the performer page's Similar tab
+  const { useState, useEffect, useMemo, useContext } = React;
+  const { gql, useApolloClient } = api.libraries.Apollo;
+  const { ButtonGroup } = api.libraries.Bootstrap;
   const TAB = "scene-stashnet-id-panel";
 
   // Stash's own GraphQL client, so the call goes the way Stash's do

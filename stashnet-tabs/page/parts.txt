@@ -6,5 +6,15 @@
 core.js
 # the ID tab: who is in a scene or image
 identify.js
+# the performer page's Similar tab: what StashNet is asked and what is remembered
+similar.js
+# StashNet's reasons in words, and who of its answer to show: no React and no Stash, so tests run it on its own
+similar-words.js
+# your own say on a pair (the same type or not), and its two buttons
+similar-judge.js
+# what's added to Stash's performer cards
+similar-cards.js
+# the tab's contents, and the tab in Stash's own tab bar
+similar-tab.js
 # putting the tabs on the scene and image pages
 tabs.js

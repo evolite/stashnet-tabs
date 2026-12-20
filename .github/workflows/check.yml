@@ -20,6 +20,7 @@ jobs:
       - name: Check
         run: |
           node --check stashnet-tabs/stashnet-tabs.js
+          node --test tests/*.test.mjs
           python3 .stashnet/kit/sync.py --client stashnet-tabs/page/core.js --check
           python3 .stashnet/kit/build_page.py stashnet-tabs/stashnet-tabs.js --check
           python3 .stashnet/kit/file_limits.py
