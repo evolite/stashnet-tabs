@@ -16,6 +16,8 @@ similar-judge.js
 similar-cards.js
 # the tab's contents, and the tab in Stash's own tab bar
 similar-tab.js
+# how a scene's look and its facts are mixed: no React and no Stash, so tests run it on its own
+similar-rank.js
 # the Similar tab of a scene or image
 similar-media.js
 # putting the tabs on the scene and image pages

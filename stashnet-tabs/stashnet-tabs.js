@@ -603,23 +603,82 @@
     return Array.isArray(next) ? React.cloneElement(node, undefined, ...next) : React.cloneElement(node, undefined, next);
   }
   api.patch.after("PerformerPage", (...args) => swapTabs(args.at(-1)));
+  // A scene's Similar is a mix of how alike two scenes look (StashNet, the average of their frames) and what Stash
+  // knows of both: shared tags count most, a rare tag more than a common one, then shared performers and the studio.
+  // No React and no Stash, so tests run it on its own.
+  const WEIGHTS = { look: 0.6, tags: 0.25, performers: 0.1, studio: 0.05 };
+
+  // { tags: {id: how much it says}, performers: [id], studio } of a scene as Stash answers it, plus a marker's tags
+  function factsOf(scene, more = []) {
+    const tags = {};
+    for (const tag of [...(scene?.tags || []), ...more]) tags[tag.id] = 1 / Math.log(2 + (tag.scene_count || 0));
+    return { tags, performers: (scene?.performers || []).map((one) => one.id), studio: scene?.studio?.id ?? null };
+  }
+
+  // of two {id: weight}, the weight they share out of the weight either has, 0 to 1
+  function overlap(a, b) {
+    let both = 0, either = 0;
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (id in a && id in b) both += a[id];
+      either += a[id] ?? b[id];
+    }
+    return either ? both / either : 0;
+  }
+  const even = (ids) => Object.fromEntries(ids.map((id) => [id, 1]));
+
+  // `found` ([{score, facts, ...}], StashNet's scores) best first by the mix, each with what it `shared` with `own`.
+  // Looks are spread over 0 to 1 across what was found, as StashNet's scores sit close together
+  function rankByFacts(found, own) {
+    const scores = found.map((one) => one.score);
+    const low = Math.min(...scores), spread = Math.max(...scores) - low;
+    return found.map((one) => {
+      const shared = {
+        tags: Object.keys(one.facts.tags).filter((id) => id in own.tags).length,
+        performers: one.facts.performers.filter((id) => own.performers.includes(id)).length,
+        studio: own.studio !== null && one.facts.studio === own.studio,
+      };
+      const look = spread ? (one.score - low) / spread : 1;
+      const mix = WEIGHTS.look * look
+        + WEIGHTS.tags * overlap(own.tags, one.facts.tags)
+        + WEIGHTS.performers * overlap(even(own.performers), even(one.facts.performers))
+        + WEIGHTS.studio * Number(shared.studio);
+      return { ...one, shared, mix };
+    }).sort((a, b) => b.mix - a.mix);
+  }
+
+  const counted = (n, noun) => (n > 1 ? `${n} shared ${noun}s` : `shared ${noun}`);
+  // "3 shared tags · shared performer · same studio"
+  function sharedWords({ tags, performers, studio }) {
+    return [tags > 0 && counted(tags, "tag"), performers > 0 && counted(performers, "performer"), studio && "same studio"]
+      .filter(Boolean).join(" · ");
+  }
+
   // The Similar tab of a scene or image: what StashNet's similar mode finds, in Stash's own grid of scene or image
-  // cards. A picture is compared as StashNet indexed it; a scene that has been played by the frame on screen.
+  // cards. A scene is compared as a whole, its look mixed with its facts (similar-rank.js), or by the frame on screen.
   const SCENE_SIMILAR = "scene-stashnet-similar-panel";
   const IMAGE_SIMILAR = "image-stashnet-similar-panel";
   const FOUND = 24;
   const MARKERS = 12;
+  const LOOKS = 150;  // how many scenes that look alike are then compared by their facts
 
-  // { id: seconds } of the scenes that look alike at one moment, for the line on their cards; null outside the tab
-  const Moments = React.createContext(null);
+  // the line on each card: { id: {at, shared} } of the scenes shown, { id: words } of the markers; null outside the tab
+  const SceneLines = React.createContext(null);
+  const MarkerLines = React.createContext(null);
   const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 19).replace(/^00:0?/, "");
-  function Moment({ id }) {
-    const at = useContext(Moments)?.[id];
-    return at ? h("div", { className: "stashnet-tabs-similar-why" }, h(Link, { to: `/scenes/${id}?t=${Math.floor(at)}` }, `Alike at ${clock(at)}`)) : null;
+  function SceneLine({ id }) {
+    const line = useContext(SceneLines)?.[id];
+    if (!line) return null;
+    const facts = sharedWords(line.shared);
+    return h("div", { className: "stashnet-tabs-similar-why" }, facts && h("div", null, facts),
+      line.at ? h(Link, { to: `/scenes/${id}?t=${Math.floor(line.at)}` }, `Alike at ${clock(line.at)}`) : null);
   }
-  api.patch.after("SceneCard.Details", (...args) => h(React.Fragment, null, args.at(-1), h(Moment, { id: args[0].scene.id })));
+  function MarkerLine({ id }) {
+    const facts = useContext(MarkerLines)?.[id];
+    return facts ? h("div", { className: "stashnet-tabs-similar-why" }, facts) : null;
+  }
+  api.patch.after("SceneCard.Details", (...args) => h(React.Fragment, null, args.at(-1), h(SceneLine, { id: args[0].scene.id })));
+  api.patch.after("SceneMarkerCard.Details", (...args) => h(React.Fragment, null, args.at(-1), h(MarkerLine, { id: args[0].marker.id })));
 
-  const NO_SELECTION = new Set();
   // Stash's own marker fragment, so its marker cards get what they get on the Markers page; Stash's generated query
   // can't ask by id
   const FIND_MARKERS = gql`
@@ -628,7 +687,46 @@
     }
     ${api.GQL.SceneMarkerDataFragmentDoc}
   `;
+  const FIND_FACTS = gql`
+    query StashNetTabsFacts($ids: [Int!]) {
+      findScenes(scene_ids: $ids, filter: { per_page: -1 }) {
+        scenes { id studio { id } performers { id } tags { id scene_count } }
+      }
+    }
+  `;
+  const read = (query, ids) => apollo.query({ query, variables: { ids }, fetchPolicy: "no-cache" }).then((result) => result.data);
 
+  // StashNet's look-alikes of a scene (scenes, and markers, which it ranks on their own) mixed with Stash's facts, as
+  // the cards need them. A scene already shown through one of its markers is left out
+  async function mixed(self, scenes, markers) {
+    const alikeMarkers = markers?.results || [];
+    const markerIds = alikeMarkers.map((one) => String(one.id));
+    const found = markerIds.length ? (await read(FIND_MARKERS, markerIds)).findSceneMarkers.scene_markers : [];
+    const byMarker = new Map(found.map((marker) => [String(marker.id), marker]));
+    const others = (scenes.results || []).filter((one) => String(one.id) !== String(self));
+    const ids = [...new Set([self, ...others.map((one) => one.id), ...found.map((marker) => marker.scene.id)].map(Number))];
+    const facts = new Map((await read(FIND_FACTS, ids)).findScenes.scenes.map((scene) => [String(scene.id), scene]));
+    const own = factsOf(facts.get(String(self)));
+
+    const bestMarkers = rankByFacts(alikeMarkers.flatMap((one) => {
+      const marker = byMarker.get(String(one.id));
+      if (!marker || String(marker.scene.id) === String(self)) return [];
+      const tags = [marker.primary_tag, ...marker.tags].filter(Boolean);
+      return [{ marker, score: one.score, facts: factsOf(facts.get(String(marker.scene.id)), tags) }];
+    }), own).slice(0, MARKERS);
+    const shown = new Set(bestMarkers.map((one) => String(one.marker.scene.id)));
+    const rest = others.filter((one) => !shown.has(String(one.id)) && facts.has(String(one.id)));
+    const bestScenes = rankByFacts(rest.map((one) => ({ id: one.id, at: one.at, score: one.score, facts: factsOf(facts.get(String(one.id))) })), own)
+      .slice(0, FOUND);
+    return {
+      markers: bestMarkers.map((one) => one.marker),
+      markerLines: Object.fromEntries(bestMarkers.map((one) => [one.marker.id, sharedWords(one.shared)])),
+      scenes: bestScenes.map((one) => Number(one.id)),
+      sceneLines: Object.fromEntries(bestScenes.map((one) => [one.id, { at: one.at, shared: one.shared }])),
+    };
+  }
+
+  const NO_SELECTION = new Set();
   const inOrder = (ids, found) => {
     const byId = new Map(found.map((one) => [Number(one.id), one]));
     return ids.map((id) => byId.get(Number(id))).filter(Boolean);
@@ -642,70 +740,66 @@
   }
 
   // Matching markers as Stash's marker cards, which show the marker's own picture and open the scene there; then the
-  // matching scenes, without those already shown through a marker
-  function SceneResults({ sceneIds, markerIds, self }) {
-    const { data, loading } = api.libraries.Apollo.useQuery(FIND_MARKERS, { variables: { ids: markerIds }, skip: !markerIds.length });
-    if (loading) return h(api.components.LoadingIndicator);
-    const markers = inOrder(markerIds, data?.findSceneMarkers.scene_markers || [])
-      .filter((marker) => String(marker.scene.id) !== String(self)).slice(0, MARKERS);
-    const shown = new Set(markers.map((marker) => Number(marker.scene.id)));
-    const scenes = sceneIds.filter((id) => !shown.has(id));
-    return h(React.Fragment, null,
+  // matching scenes
+  function SceneResults({ markers, markerLines, scenes, sceneLines }) {
+    return h(MarkerLines.Provider, { value: markerLines }, h(SceneLines.Provider, { value: sceneLines },
       markers.length > 0 && h("div", null, h("h5", null, "Markers"), gridOf(api.components.SceneMarkerCardGrid, { markers })),
-      scenes.length > 0 && h("div", null, h("h5", null, "Scenes"), h(SceneCards, { ids: scenes })));
+      scenes.length > 0 && h("div", null, h("h5", null, "Scenes"), h(SceneCards, { ids: scenes }))));
   }
+
   function ImageResults({ ids }) {
     const { data, previousData } = api.GQL.useFindImagesQuery({ variables: { image_ids: ids, filter: { per_page: -1 } } });
-    const byId = new Map(((data || previousData)?.findImages.images || []).map((image) => [Number(image.id), image]));
-    const images = ids.map((id) => byId.get(id)).filter(Boolean);
+    const images = inOrder(ids, (data || previousData)?.findImages.images || []);
     const lightbox = api.hooks.useLightbox({ images, showNavigation: false });
     if (!images.length) return h(api.components.LoadingIndicator);
     const onPreview = (index, event) => {
       event.preventDefault();
       lightbox({ initialIndex: index });
     };
-    return h(api.components.ImageCardGrid, { images, selectedIds: NO_SELECTION, zoomIndex: 0, onSelectChange: () => {}, onPreview });
+    return gridOf(api.components.ImageCardGrid, { images, onPreview });
   }
 
-  // the frame to compare by: a scene's, once it has been played; otherwise StashNet's own picture of the item
-  const playedFrame = (type) => {
-    const frame = type === "scene" ? frameOnScreen() : {};
-    return frame.at > 1 ? frame : {};
-  };
+  // what StashNet and Stash say is like `item`; `frame`: that frame of a scene, null: the whole scene or the picture
+  async function alikeTo(type, item, frame) {
+    const asked = { type, id: item.id, ...(frame?.at !== undefined && { at: frame.at }) };
+    const picture = frame?.image ? { image: frame.image } : type === "scene" && { average: true };
+    const ask = (kind, limit) => askStashNet({ mode: "similar", item: asked, types: [kind], limit, ...picture });
+    if (type !== "scene") return ask(type, FOUND);
+    // StashNet ranks each kind on its own: among scenes, markers would hardly show. Twice as many markers as are
+    // shown are asked for, as this scene's own are left out. Markers it doesn't index are just not shown
+    const [scenes, markers] = await Promise.all([ask(type, LOOKS), ask("marker", MARKERS * 2)]);
+    return scenes.problem ? scenes : mixed(item.id, scenes, markers);
+  }
 
   function SimilarMedia({ type, item }) {
     const [wanted] = useState(() => (type === "scene"
       ? [api.loadableComponents.SceneList, api.loadableComponents.SceneMarkerList] : [api.loadableComponents.Images]));
     const loading = api.hooks.useLoadComponents(wanted);
-    const [frame, setFrame] = useState(() => playedFrame(type));
+    const [frame, setFrame] = useState(null);
     const [answer, setAnswer] = useState(null);
     useEffect(() => {
       let live = true;
       setAnswer(null);
-      const asked = { type, id: item.id, ...(frame.at !== undefined && { at: frame.at }) };
-      const ask = (kind, limit) => askStashNet({ mode: "similar", item: asked, types: [kind], limit, ...(frame.image && { image: frame.image }) });
-      // StashNet ranks each kind on its own: among scenes, markers would hardly show. Twice as many markers as are
-      // shown are asked for, as this scene's own are left out
-      Promise.all([ask(type, FOUND), type === "scene" ? ask("marker", MARKERS * 2) : null])
-        .then(([main, markers]) => { if (live) setAnswer({ main, markers }); });
+      alikeTo(type, item, frame).catch((error) => {
+        console.error("[StashNet Tabs]", error);
+        return { problem: "failed" };
+      }).then((next) => { if (live) setAnswer(next); });
       return () => { live = false; };
     }, [type, item.id, frame]);
 
+    const nothing = () => h("div", { className: "text-muted text-center" }, `No other ${type} in your library looks like this one.`);
     let body;
     if (loading || !answer) body = h(api.components.LoadingIndicator);
-    else if (answer.main.problem) body = h(Notice, { problem: answer.main.problem });
+    else if (answer.problem) body = h(Notice, { problem: answer.problem });
+    else if (type === "scene") body = answer.markers.length || answer.scenes.length ? h(SceneResults, answer) : nothing();
     else {
-      const results = answer.main.results.filter((result) => String(result.id) !== String(item.id));
-      const ids = results.map((result) => Number(result.id));
-      // markers StashNet doesn't index are just not shown
-      const markerIds = (answer.markers?.results || []).map((result) => String(result.id));
-      const moments = Object.fromEntries(results.map((result) => [result.id, result.at]));
-      if (!ids.length && !markerIds.length) body = h("div", { className: "text-muted text-center" }, `No other ${type} in your library looks like this one.`);
-      else if (type === "image") body = h(ImageResults, { ids });
-      else body = h(Moments.Provider, { value: moments }, h(SceneResults, { sceneIds: ids, markerIds, self: item.id }));
+      const ids = answer.results.filter((result) => String(result.id) !== String(item.id)).map((result) => Number(result.id));
+      body = ids.length ? h(ImageResults, { ids }) : nothing();
     }
+    const by = (on, label, pick) => h(Button, { variant: on ? "primary" : "secondary", "aria-pressed": on, onClick: pick }, label);
     return h("div", { className: "stashnet-tabs-similar" },
-      type === "scene" && h("div", null, h(Button, { variant: "secondary", onClick: () => setFrame(frameOnScreen()) }, "Compare the frame on screen")),
+      type === "scene" && h(ButtonGroup, { className: "stashnet-tabs-similar-tags", "aria-label": "Compare" },
+        by(!frame, "Whole scene", () => setFrame(null)), by(Boolean(frame), "Frame on screen", () => setFrame(frameOnScreen()))),
       body);
   }
 
