@@ -74,7 +74,8 @@
     const name = match.local
       ? h(Link, { to: `/performers/${match.id}` }, match.name)
       : h("span", null, match.name, " ", h("span", { className: "text-muted" }, "(not in Stash)"));
-    const label = onItem ? `On this ${type}` : match.local ? `Add to ${type}` : `Create and add to ${type}`;
+    const adding = match.local ? `Add to ${type}` : `Create and add to ${type}`;
+    const label = onItem ? `On this ${type}` : adding;
     return h("li", { className: "d-flex align-items-center mb-2" },
       picture
         ? h("img", { src: picture, alt: "", loading: "lazy", className: "rounded mr-3 flex-shrink-0", style: PICTURE })
@@ -125,7 +126,8 @@
         : h("p", null, "StashNet found nobody it knows here.");
     }
     // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
-    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify Performer");
+    const words = state.answer || state.failed ? "Check this frame again" : "Identify Performer";
+    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, words);
     return h("div", null, body, h("div", { className: "mt-3" }, button));
   }
 

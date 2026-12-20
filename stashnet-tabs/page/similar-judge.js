@@ -25,7 +25,8 @@
 
   // the pair with `value` (1, 0, or null for no say), without changing `pairs`
   function withPair(pairs, key, value) {
-    const { [key]: _, ...rest } = pairs;
+    const rest = { ...pairs };
+    delete rest[key];
     return value === null ? rest : { ...rest, [key]: value };
   }
 
@@ -61,7 +62,8 @@
     }, [client]);
     const said = useMemo(() => Object.fromEntries(Object.entries(pairs || {}).flatMap(([key, value]) => {
       const [a, b] = key.split("|");
-      return a === String(id) ? [[b, value]] : b === String(id) ? [[a, value]] : [];
+      if (a === String(id)) return [[b, value]];
+      return b === String(id) ? [[a, value]] : [];
     })), [pairs, id]);
     const say = (other, value) => judge(client, pairKey(id, other), value).catch((error) => {
       console.error("[StashNet Tabs]", error);

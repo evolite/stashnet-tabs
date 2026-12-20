@@ -192,7 +192,8 @@
     const name = match.local
       ? h(Link, { to: `/performers/${match.id}` }, match.name)
       : h("span", null, match.name, " ", h("span", { className: "text-muted" }, "(not in Stash)"));
-    const label = onItem ? `On this ${type}` : match.local ? `Add to ${type}` : `Create and add to ${type}`;
+    const adding = match.local ? `Add to ${type}` : `Create and add to ${type}`;
+    const label = onItem ? `On this ${type}` : adding;
     return h("li", { className: "d-flex align-items-center mb-2" },
       picture
         ? h("img", { src: picture, alt: "", loading: "lazy", className: "rounded mr-3 flex-shrink-0", style: PICTURE })
@@ -243,7 +244,8 @@
         : h("p", null, "StashNet found nobody it knows here.");
     }
     // always there once nothing is being asked, whatever the answer was: the frame on screen may be another now
-    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, state.answer || state.failed ? "Check this frame again" : "Identify Performer");
+    const words = state.answer || state.failed ? "Check this frame again" : "Identify Performer";
+    const button = state.loading ? null : h(Button, { variant: "secondary", className: "mr-2", onClick: ask }, words);
     return h("div", null, body, h("div", { className: "mt-3" }, button));
   }
 
@@ -313,11 +315,17 @@
   }
 
   const percent = (match) => `${Math.round(match * 100)}%`;
-  const estimated = (pictures) => (pictures ? `estimated from ${pictures} picture${pictures === 1 ? "" : "s"}` : "estimated");
+  const estimated = (pictures) => {
+    if (!pictures) return "estimated";
+    const noun = pictures === 1 ? "picture" : "pictures";
+    return `estimated from ${pictures} ${noun}`;
+  };
 
   function apartWords(apart, unit, more, less) {
     const n = Math.round(Math.abs(apart));
-    return n ? `${n} ${unit(n)} ${apart > 0 ? more : less}` : "";
+    if (!n) return "";
+    const way = apart > 0 ? more : less;
+    return `${n} ${unit(n)} ${way}`;
   }
 
   // "height matches (94%, 5 cm taller)": how well, then what else there is to say
@@ -340,7 +348,7 @@
 
   // a newer StashNet's reason that isn't known here is left out, and so is one that hardly matches
   function sentence(why) {
-    const text = why.filter((reason) => reason.trait === "face" || !(reason.match < LEAST))
+    const text = why.filter((reason) => reason.trait === "face" || (reason.match ?? LEAST) >= LEAST)
       .flatMap((reason) => REASONS[reason.trait]?.(reason) ?? []).join(" · ");
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
@@ -352,7 +360,8 @@
   function bustWords(bust, body) {
     const eu = bust.eu && bust.eu !== bust.us ? ` (EU ${bust.eu})` : "";
     if (bust.guessed) return `${bust.us} cup${eu}, ${estimated(bust.pictures)}`;
-    return `${bust.us}${eu}${body ? `, ${body.map(Math.round).join("-")}` : ""}`;
+    const sizes = body ? `, ${body.map(Math.round).join("-")}` : "";
+    return `${bust.us}${eu}${sizes}`;
   }
 
   // StashNet's facts of the performer asked about, in words, every one it knows:
@@ -397,7 +406,8 @@
 
   // the pair with `value` (1, 0, or null for no say), without changing `pairs`
   function withPair(pairs, key, value) {
-    const { [key]: _, ...rest } = pairs;
+    const rest = { ...pairs };
+    delete rest[key];
     return value === null ? rest : { ...rest, [key]: value };
   }
 
@@ -433,7 +443,8 @@
     }, [client]);
     const said = useMemo(() => Object.fromEntries(Object.entries(pairs || {}).flatMap(([key, value]) => {
       const [a, b] = key.split("|");
-      return a === String(id) ? [[b, value]] : b === String(id) ? [[a, value]] : [];
+      if (a === String(id)) return [[b, value]];
+      return b === String(id) ? [[a, value]] : [];
     })), [pairs, id]);
     const say = (other, value) => judge(client, pairKey(id, other), value).catch((error) => {
       console.error("[StashNet Tabs]", error);
@@ -471,7 +482,7 @@
   // Stash's own performer card, with our line and badge in it
   const withOurs = (Ours) => (...args) => {
     const [{ performer }] = args;
-    return h(React.Fragment, null, args[args.length - 1], h(Ours, { id: performer.id }));
+    return h(React.Fragment, null, args.at(-1), h(Ours, { id: performer.id }));
   };
   api.patch.after("PerformerCard.Details", withOurs(Why));
   api.patch.after("PerformerCard.Overlays", withOurs(SamePerson));
@@ -490,6 +501,8 @@
       !STASHNET_STATES[problem] && h(React.Fragment, null, docs ? " · " : " ", h(Link, { to: STASHNET_PATH }, "Open StashNet")));
   }
 
+  const rule = (key) => (FACTS.includes(key) ? "Has to match" : "The better it matches, the higher up");
+
   function Tags({ off, setOff, known, name }) {
     const flip = (key) => setOff(off.includes(key) ? off.filter((t) => t !== key) : [...off, key]);
     return h(ButtonGroup, { className: "stashnet-tabs-similar-tags", "aria-label": "What counts" }, TAGS.map(([key, label]) => {
@@ -497,7 +510,7 @@
       const on = !empty && !off.includes(key);
       const missing = `Stash has no ${["bust", "body"].includes(key) ? "measurements" : label.toLowerCase()} for ${name}`;
       return h(Button, { key, variant: on ? "primary" : "secondary", "aria-pressed": on, disabled: empty,
-        title: empty ? missing : FACTS.includes(key) ? "Has to match" : "The better it matches, the higher up", onClick: () => flip(key) }, label);
+        title: empty ? missing : rule(key), onClick: () => flip(key) }, label);
     }));
   }
 
@@ -537,8 +550,11 @@
     }, [answer, said]);
 
     const ready = answer && !answer.problem;
-    const known = TAGS.map(([key]) => key).filter((key) => (key === "face" ? !problem
-      : key === "gender" ? performer.gender : !facts || key in facts));
+    const isKnown = (key) => {
+      if (key === "face") return !problem;
+      return key === "gender" ? performer.gender : !facts || key in facts;
+    };
+    const known = TAGS.map(([key]) => key).filter(isKnown);
     const bare = ready && facts && (problem || off.includes("face")) && !Object.keys(facts).length;
     const nobody = known.every((key) => off.includes(key)) ? "Turn on a tag to compare by."
       : `Nobody in your library matches ${performer.name} on all of this. Click a tag off to look wider.`;
@@ -588,7 +604,7 @@
     if (next === node.props.children) return node;
     return Array.isArray(next) ? React.cloneElement(node, undefined, ...next) : React.cloneElement(node, undefined, next);
   }
-  api.patch.after("PerformerPage", (...args) => swapTabs(args[args.length - 1]));
+  api.patch.after("PerformerPage", (...args) => swapTabs(args.at(-1)));
   function TabLink() {
     return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "ID")) : null;
   }

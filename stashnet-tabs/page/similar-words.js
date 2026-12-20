@@ -11,11 +11,17 @@
   }
 
   const percent = (match) => `${Math.round(match * 100)}%`;
-  const estimated = (pictures) => (pictures ? `estimated from ${pictures} picture${pictures === 1 ? "" : "s"}` : "estimated");
+  const estimated = (pictures) => {
+    if (!pictures) return "estimated";
+    const noun = pictures === 1 ? "picture" : "pictures";
+    return `estimated from ${pictures} ${noun}`;
+  };
 
   function apartWords(apart, unit, more, less) {
     const n = Math.round(Math.abs(apart));
-    return n ? `${n} ${unit(n)} ${apart > 0 ? more : less}` : "";
+    if (!n) return "";
+    const way = apart > 0 ? more : less;
+    return `${n} ${unit(n)} ${way}`;
   }
 
   // "height matches (94%, 5 cm taller)": how well, then what else there is to say
@@ -38,7 +44,7 @@
 
   // a newer StashNet's reason that isn't known here is left out, and so is one that hardly matches
   function sentence(why) {
-    const text = why.filter((reason) => reason.trait === "face" || !(reason.match < LEAST))
+    const text = why.filter((reason) => reason.trait === "face" || (reason.match ?? LEAST) >= LEAST)
       .flatMap((reason) => REASONS[reason.trait]?.(reason) ?? []).join(" · ");
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
@@ -50,7 +56,8 @@
   function bustWords(bust, body) {
     const eu = bust.eu && bust.eu !== bust.us ? ` (EU ${bust.eu})` : "";
     if (bust.guessed) return `${bust.us} cup${eu}, ${estimated(bust.pictures)}`;
-    return `${bust.us}${eu}${body ? `, ${body.map(Math.round).join("-")}` : ""}`;
+    const sizes = body ? `, ${body.map(Math.round).join("-")}` : "";
+    return `${bust.us}${eu}${sizes}`;
   }
 
   // StashNet's facts of the performer asked about, in words, every one it knows:

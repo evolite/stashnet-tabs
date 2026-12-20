@@ -14,7 +14,7 @@
   // Stash's own performer card, with our line and badge in it
   const withOurs = (Ours) => (...args) => {
     const [{ performer }] = args;
-    return h(React.Fragment, null, args[args.length - 1], h(Ours, { id: performer.id }));
+    return h(React.Fragment, null, args.at(-1), h(Ours, { id: performer.id }));
   };
   api.patch.after("PerformerCard.Details", withOurs(Why));
   api.patch.after("PerformerCard.Overlays", withOurs(SamePerson));

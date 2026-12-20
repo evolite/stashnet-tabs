@@ -12,6 +12,8 @@
       !STASHNET_STATES[problem] && h(React.Fragment, null, docs ? " · " : " ", h(Link, { to: STASHNET_PATH }, "Open StashNet")));
   }
 
+  const rule = (key) => (FACTS.includes(key) ? "Has to match" : "The better it matches, the higher up");
+
   function Tags({ off, setOff, known, name }) {
     const flip = (key) => setOff(off.includes(key) ? off.filter((t) => t !== key) : [...off, key]);
     return h(ButtonGroup, { className: "stashnet-tabs-similar-tags", "aria-label": "What counts" }, TAGS.map(([key, label]) => {
@@ -19,7 +21,7 @@
       const on = !empty && !off.includes(key);
       const missing = `Stash has no ${["bust", "body"].includes(key) ? "measurements" : label.toLowerCase()} for ${name}`;
       return h(Button, { key, variant: on ? "primary" : "secondary", "aria-pressed": on, disabled: empty,
-        title: empty ? missing : FACTS.includes(key) ? "Has to match" : "The better it matches, the higher up", onClick: () => flip(key) }, label);
+        title: empty ? missing : rule(key), onClick: () => flip(key) }, label);
     }));
   }
 
@@ -59,8 +61,11 @@
     }, [answer, said]);
 
     const ready = answer && !answer.problem;
-    const known = TAGS.map(([key]) => key).filter((key) => (key === "face" ? !problem
-      : key === "gender" ? performer.gender : !facts || key in facts));
+    const isKnown = (key) => {
+      if (key === "face") return !problem;
+      return key === "gender" ? performer.gender : !facts || key in facts;
+    };
+    const known = TAGS.map(([key]) => key).filter(isKnown);
     const bare = ready && facts && (problem || off.includes("face")) && !Object.keys(facts).length;
     const nobody = known.every((key) => off.includes(key)) ? "Turn on a tag to compare by."
       : `Nobody in your library matches ${performer.name} on all of this. Click a tag off to look wider.`;
@@ -110,4 +115,4 @@
     if (next === node.props.children) return node;
     return Array.isArray(next) ? React.cloneElement(node, undefined, ...next) : React.cloneElement(node, undefined, next);
   }
-  api.patch.after("PerformerPage", (...args) => swapTabs(args[args.length - 1]));
+  api.patch.after("PerformerPage", (...args) => swapTabs(args.at(-1)));
