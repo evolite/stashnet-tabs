@@ -1,6 +1,6 @@
-// StashNet Identify: asks StashNet's identify mode who is in a scene and lists the performers with a confidence.
-// Where: an ID tab on the scene page, and nowhere on the list pages. Only Stash's own components and classes:
-// no CSS file. Needs the StashNet plugin.
+// Built by StashNet's kit/build_page.py from the parts in page/ (page/parts.txt): edit them, not this file.
+// StashNet Tabs: StashNet on Stash's own pages, as tabs. Only Stash's own components and classes.
+// Needs the StashNet plugin.
 (function () {
   "use strict";
   const api = window.PluginApi;
@@ -11,7 +11,7 @@
   const { Button, Nav, Tab } = api.libraries.Bootstrap;
   const { Link } = api.libraries.ReactRouterDOM;
   const { LoadingIndicator } = api.components;
-  const TAB = "scene-identify-panel";
+  const TAB = "scene-stashnet-id-panel";
 
   // Stash's own GraphQL client, so the call goes the way Stash's do
   const apollo = api.utils.StashService.getClient();
@@ -53,8 +53,12 @@
     search_model: ["The ML server can't run the search model.", "getting-started/configuration/"],
     ocr_model: ["The ML server can't run the text reading model. Update it.", "features/text-reading/"],
     gallery_empty: ["StashNet has learned no performers yet. Run Update performer gallery on the StashNet page, or add a performer index.", "features/performers/"],
+    not_learned: ["StashNet doesn't know this performer's face yet. Give them a clear profile picture or add them to scenes, then run Update performer gallery on the StashNet page.", "features/performers/"],
+    no_face: ["No face is clear enough in this picture.", "features/performers/"],
     index_empty: ["StashNet has indexed nothing yet. Run Update search index on the StashNet page.", "features/similar/"],
     nothing_liked: ["Nothing rated, O-counted or hearted is in StashNet's search index yet.", "features/similar/#for-you"],
+    has_markers: ["This scene already has markers. Suggestions are only made for scenes without.", null],
+    no_markers: ["StashNet has no markers to learn from: too few in its search index share a primary tag. Add markers, then run Update search index on the StashNet page, or ask for tags by name.", "features/visual-search/"],
     unreadable: ["No picture can be read from this item: its file is gone or broken.", null],
     not_indexed: ["This was added since StashNet's last index update. Run Update search index on the StashNet page.", "features/similar/"],
     not_video: ["This is a still image, or a scene without a file.", null],
@@ -84,6 +88,28 @@
   // stashnet-client: end
 
   const stashnet = stashNetClient(run);
+
+  // whether StashNet is there and can identify; the buttons stay hidden when it isn't
+  let readyAsked = null;
+  const ready = () => readyAsked || (readyAsked = stashnet.health().then((health) => stashnet.can(health, "identify"), () => false));
+  function useReady() {
+    const [on, setOn] = React.useState(false);
+    React.useEffect(() => {
+      let live = true;
+      ready().then((can) => live && setOn(can));
+      return () => { live = false; };
+    }, []);
+    return on;
+  }
+
+  function Problem({ problem, failed }) {
+    if (failed) {
+      return h("p", { className: "text-warning" }, "StashNet didn't answer. Is the StashNet plugin installed and enabled? You can do that in ",
+        h(Link, { to: "/settings?tab=plugins" }, "Settings → Plugins"), ".");
+    }
+    const { text, docs } = stashNetProblem(problem);
+    return h("p", { className: "text-warning" }, text, docs && h(React.Fragment, null, " ", h("a", { href: docs, target: "_blank", rel: "noreferrer" }, "How to fix this")));
+  }
 
   // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the item with the time it
   // is at, so StashNet also reads the 12 seconds around it. A picture sends itself; a clip or scene its playhead too.
@@ -117,28 +143,6 @@
     return [...best.values()].sort((a, b) => b.score - a.score);
   }
 
-  // whether StashNet is there and can identify; the buttons stay hidden when it isn't
-  let readyAsked = null;
-  const ready = () => readyAsked || (readyAsked = stashnet.health().then((health) => stashnet.can(health, "identify"), () => false));
-  function useReady() {
-    const [on, setOn] = React.useState(false);
-    React.useEffect(() => {
-      let live = true;
-      ready().then((can) => live && setOn(can));
-      return () => { live = false; };
-    }, []);
-    return on;
-  }
-
-  function Problem({ problem, failed }) {
-    if (failed) {
-      return h("p", { className: "text-warning" }, "StashNet didn't answer. Is the StashNet plugin installed and enabled? You can do that in ",
-        h(Link, { to: "/settings?tab=plugins" }, "Settings → Plugins"), ".");
-    }
-    const { text, docs } = stashNetProblem(problem);
-    return h("p", { className: "text-warning" }, text, docs && h(React.Fragment, null, " ", h("a", { href: docs, target: "_blank", rel: "noreferrer" }, "How to fix this")));
-  }
-
   // A performer StashNet knows from a performer index (StashDB, FansDB, ...) but your Stash doesn't have yet. Same
   // as StashGifs' Who's this?: one already there with that stash ID (or, without IDs, that name) is used; otherwise
   // it's created with its name, picture and stash IDs.
@@ -151,8 +155,8 @@
       return null;
     }
   }
-  const FIND_PERFORMER = "query StashNetIdentifyFind($filter: PerformerFilterType) { findPerformers(performer_filter: $filter, filter: { per_page: 1 }) { performers { id name } } }";
-  const CREATE_PERFORMER = "mutation StashNetIdentifyCreate($input: PerformerCreateInput!) { performerCreate(input: $input) { id name } }";
+  const FIND_PERFORMER = "query StashNetTabsFind($filter: PerformerFilterType) { findPerformers(performer_filter: $filter, filter: { per_page: 1 }) { performers { id name } } }";
+  const CREATE_PERFORMER = "mutation StashNetTabsCreate($input: PerformerCreateInput!) { performerCreate(input: $input) { id name } }";
   const find = (filter) => apollo.query({ query: gqlOf(FIND_PERFORMER), variables: { filter }, fetchPolicy: "network-only" })
     .then((result) => result.data.findPerformers.performers[0]);
   async function performerFor(match) {
@@ -245,10 +249,10 @@
     return useReady() ? h(Tab.Pane, { eventKey: TAB }, h(Identify, { type: "scene", item: scene })) : null;
   }
   api.patch.before("ScenePage.Tabs", function (props) {
-    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabLink, { key: "stashnetidentify" })) }];
+    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabLink, { key: "stashnet-tabs" })) }];
   });
   api.patch.before("ScenePage.TabContent", function (props) {
-    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabPane, { key: "stashnetidentify", scene: props.scene })) }];
+    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabPane, { key: "stashnet-tabs", scene: props.scene })) }];
   });
 
   // Stash only lets a plugin add a tab on the scene page. The image page's tab bar is Stash's own, so the tab is
@@ -256,7 +260,7 @@
   // Tab.Pane hides its tab container from what's inside it, so the link asks the bar for its select function (the
   // nearest function a React context provider above the bar holds), which switches the open tab as Stash's own
   // links do. Without it (Stash changed), Identify Performer stays under the details.
-  const IMAGE_TAB = "image-identify-panel";
+  const IMAGE_TAB = "image-stashnet-id-panel";
   function tabSelect(nav) {
     const key = Object.keys(nav).find((name) => name.startsWith("__reactFiber$"));
     for (let fiber = key && nav[key]; fiber; fiber = fiber.return) {
@@ -276,7 +280,7 @@
       setBars(select ? { nav, content, select } : null);
       if (!select) return undefined;
       // any other tab opening closes this one
-      const other = (event) => { if (!event.target.closest("[data-sni-tab]")) setOpen(false); };
+      const other = (event) => { if (!event.target.closest("[data-stashnet-tabs]")) setOpen(false); };
       nav.addEventListener("click", other);
       return () => nav.removeEventListener("click", other);
     }, [on]);
@@ -286,12 +290,12 @@
     if (!bars) return h("div", { className: "mt-3", ref: spot }, h("h5", null, "Identify Performer"), identify);
     return h(React.Fragment, null, h("span", { ref: spot }),
       createPortal(h("a", {
-        href: "#", role: "tab", "data-sni-tab": true, className: `nav-item nav-link${open ? " active" : ""}`,
+        href: "#", role: "tab", "data-stashnet-tabs": true, className: `nav-item nav-link${open ? " active" : ""}`,
         onClick: (event) => { event.preventDefault(); setOpen(true); bars.select(IMAGE_TAB, event); },
       }, "ID"), bars.nav),
       createPortal(h("div", { role: "tabpanel", className: `fade tab-pane${open ? " active show" : ""}` }, identify), bars.content));
   }
   api.patch.after("ImageDetailPanel", function (props, ...rest) {
-    return h(React.Fragment, null, rest[rest.length - 1], h(ImageIdentify, { key: "stashnetidentify", image: props.image }));
+    return h(React.Fragment, null, rest[rest.length - 1], h(ImageIdentify, { key: "stashnet-tabs", image: props.image }));
   });
 })();

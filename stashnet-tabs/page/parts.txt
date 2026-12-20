@@ -1,0 +1,10 @@
+# StashNet Tabs' page script (stashnet-tabs/stashnet-tabs.js) is built from these parts, in this order, by StashNet's
+# kit/build_page.py: edit a part, then run `python3 <stashnet>/kit/build_page.py stashnet-tabs/stashnet-tabs.js` and
+# commit both. They share one function's scope: core.js opens it, tabs.js closes it.
+
+# the page's start, StashNet's client (copied in by kit/sync.py) and what every tab needs
+core.js
+# the ID tab: who is in a scene or image
+identify.js
+# putting the tabs on the scene and image pages
+tabs.js

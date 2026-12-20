@@ -1,0 +1,7 @@
+{
+  "limit": 1000,
+  "skip": [
+    "stashnet-tabs/stashnet-tabs.js"
+  ],
+  "over": {}
+}

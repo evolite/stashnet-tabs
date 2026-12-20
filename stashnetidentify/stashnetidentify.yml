@@ -1,7 +1,0 @@
-name: StashNet Identify
-description: "Identify Performer: runs StashNet's performer identification on the frame on screen in a scene and lists the performers with how confident it is. Needs the StashNet plugin."
-url: https://github.com/evolite/stashnetidentify
-version: 0.1.0
-ui:
-  javascript:
-    - stashnetidentify.js

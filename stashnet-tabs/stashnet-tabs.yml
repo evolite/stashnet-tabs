@@ -1,0 +1,7 @@
+name: StashNet Tabs
+description: "StashNet on Stash's own pages: an ID tab on scenes and images that names the performers in them. Needs the StashNet plugin."
+url: https://github.com/evolite/stashnet-tabs
+version: 0.1.0
+ui:
+  javascript:
+    - stashnet-tabs.js

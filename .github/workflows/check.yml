@@ -1,0 +1,25 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # StashNet's client must be what StashNet's kit makes now, and stashnet-tabs.js what its parts in page/ make
+      - uses: actions/checkout@v7
+        with:
+          repository: evolite/stashnet
+          path: .stashnet
+          sparse-checkout: kit
+      - name: Check
+        run: |
+          node --check stashnet-tabs/stashnet-tabs.js
+          python3 .stashnet/kit/sync.py --client stashnet-tabs/page/core.js --check
+          python3 .stashnet/kit/build_page.py stashnet-tabs/stashnet-tabs.js --check
+          python3 .stashnet/kit/file_limits.py

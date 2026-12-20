@@ -1,17 +1,15 @@
-# StashNet Identify
+# StashNet Tabs
 
-A small Stash plugin: **Identify Performer** It asks [StashNet](https://github.com/evolite/stashnet)'s `identify`
-mode and lists the performers with how closely each face matches.
+A [Stash](https://stashapp.cc) plugin that puts [StashNet](https://github.com/evolite/stashnet) on Stash's own pages,
+with Stash's own tabs, buttons and look.
 
-- **Scene page only** (e.g. `/scenes/195`): an *ID* tab next to Details, Markers, File Info.
-- **Image page** (e.g. `/images/330`): an *ID* tab too, drawn into Stash's own tab bar.
+- **ID tab** on a scene or image page: who is in it, with how closely each face matches. Add a performer to the scene
+  or image with one button; one that isn't in your Stash yet is created from the performer index first. Nothing is
+  written until you press a button.
 
-Only Stash's own components and classes: no CSS. It needs the StashNet plugin (identify mode); without it the buttons
-stay hidden.
+It needs the StashNet plugin with **Performers** on; without it the tab stays hidden.
 
-Each performer found shows their picture, the sites they're from (StashDB, FansDB, …) and **Add to scene / image**.
-One StashNet knows only from a performer index (*not in Stash*) gets **Create and add**: a performer already in your
-Stash with that stash ID is used, otherwise it is created with its name, picture and stash IDs, then added, just as
-StashGifs' *Who's this?* does. Nothing is written until you press a button.
+Install: add `https://surging9143.codeberg.page/index.yml` under Settings → Plugins → Available Plugins once a release
+is out; until then copy `stashnet-tabs/` into Stash's plugins folder and reload plugins.
 
-Install: copy `stashnetidentify/` into Stash's plugins folder and reload plugins.
+[MIT licensed](LICENSE).
