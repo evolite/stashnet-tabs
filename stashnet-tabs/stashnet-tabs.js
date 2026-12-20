@@ -671,8 +671,9 @@
     const line = inTab ? inTab[id] : visualOn() && { at: found.get(String(id)) };
     if (!line) return null;
     const facts = line.shared && sharedWords(line.shared);
+    const moment = inTab ? "Alike" : "Matches";
     return h("div", { className: "stashnet-tabs-similar-why" }, facts && h("div", null, facts),
-      line.at ? h(Link, { to: `/scenes/${id}?t=${Math.floor(line.at)}` }, `${inTab ? "Alike" : "Matches"} at ${clock(line.at)}`) : null);
+      line.at ? h(Link, { to: `/scenes/${id}?t=${Math.floor(line.at)}` }, `${moment} at ${clock(line.at)}`) : null);
   }
   function MarkerLine({ id }) {
     const facts = useContext(MarkerLines)?.[id];
