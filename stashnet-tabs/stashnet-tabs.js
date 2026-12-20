@@ -608,6 +608,7 @@
   const SCENE_SIMILAR = "scene-stashnet-similar-panel";
   const IMAGE_SIMILAR = "image-stashnet-similar-panel";
   const FOUND = 24;
+  const MARKERS = 12;
 
   // { id: seconds } of the scenes that look alike at one moment, for the line on their cards; null outside the tab
   const Moments = React.createContext(null);
@@ -619,14 +620,39 @@
   api.patch.after("SceneCard.Details", (...args) => h(React.Fragment, null, args.at(-1), h(Moment, { id: args[0].scene.id })));
 
   const NO_SELECTION = new Set();
-  function SceneResults({ ids }) {
+  // Stash's own marker fragment, so its marker cards get what they get on the Markers page; Stash's generated query
+  // can't ask by id
+  const FIND_MARKERS = gql`
+    query StashNetTabsMarkers($ids: [ID!]) {
+      findSceneMarkers(ids: $ids, filter: { per_page: -1 }) { scene_markers { ...SceneMarkerData } }
+    }
+    ${api.GQL.SceneMarkerDataFragmentDoc}
+  `;
+
+  const inOrder = (ids, found) => {
+    const byId = new Map(found.map((one) => [Number(one.id), one]));
+    return ids.map((id) => byId.get(Number(id))).filter(Boolean);
+  };
+  const gridOf = (Grid, props) => h(Grid, { ...props, selectedIds: NO_SELECTION, zoomIndex: 0, onSelectChange: () => {} });
+
+  function SceneCards({ ids }) {
     const { data, previousData } = api.GQL.useFindScenesQuery({ variables: { scene_ids: ids, filter: { per_page: -1 } } });
     const found = (data || previousData)?.findScenes.scenes;
-    if (!found) return h(api.components.LoadingIndicator);
-    const byId = new Map(found.map((scene) => [Number(scene.id), scene]));
-    return h(api.components.SceneCardGrid, {
-      scenes: ids.map((id) => byId.get(id)).filter(Boolean), selectedIds: NO_SELECTION, zoomIndex: 0, onSelectChange: () => {},
-    });
+    return found ? gridOf(api.components.SceneCardGrid, { scenes: inOrder(ids, found) }) : h(api.components.LoadingIndicator);
+  }
+
+  // Matching markers as Stash's marker cards, which show the marker's own picture and open the scene there; then the
+  // matching scenes, without those already shown through a marker
+  function SceneResults({ sceneIds, markerIds, self }) {
+    const { data, loading } = api.libraries.Apollo.useQuery(FIND_MARKERS, { variables: { ids: markerIds }, skip: !markerIds.length });
+    if (loading) return h(api.components.LoadingIndicator);
+    const markers = inOrder(markerIds, data?.findSceneMarkers.scene_markers || [])
+      .filter((marker) => String(marker.scene.id) !== String(self)).slice(0, MARKERS);
+    const shown = new Set(markers.map((marker) => Number(marker.scene.id)));
+    const scenes = sceneIds.filter((id) => !shown.has(id));
+    return h(React.Fragment, null,
+      markers.length > 0 && h("div", null, h("h5", null, "Markers"), gridOf(api.components.SceneMarkerCardGrid, { markers })),
+      scenes.length > 0 && h("div", null, h("h5", null, "Scenes"), h(SceneCards, { ids: scenes })));
   }
   function ImageResults({ ids }) {
     const { data, previousData } = api.GQL.useFindImagesQuery({ variables: { image_ids: ids, filter: { per_page: -1 } } });
@@ -648,27 +674,35 @@
   };
 
   function SimilarMedia({ type, item }) {
-    const loading = api.hooks.useLoadComponents([type === "scene" ? api.loadableComponents.SceneList : api.loadableComponents.Images]);
+    const [wanted] = useState(() => (type === "scene"
+      ? [api.loadableComponents.SceneList, api.loadableComponents.SceneMarkerList] : [api.loadableComponents.Images]));
+    const loading = api.hooks.useLoadComponents(wanted);
     const [frame, setFrame] = useState(() => playedFrame(type));
     const [answer, setAnswer] = useState(null);
     useEffect(() => {
       let live = true;
       setAnswer(null);
       const asked = { type, id: item.id, ...(frame.at !== undefined && { at: frame.at }) };
-      askStashNet({ mode: "similar", item: asked, types: [type], limit: FOUND, ...(frame.image && { image: frame.image }) })
-        .then((next) => { if (live) setAnswer(next); });
+      const ask = (kind, limit) => askStashNet({ mode: "similar", item: asked, types: [kind], limit, ...(frame.image && { image: frame.image }) });
+      // StashNet ranks each kind on its own: among scenes, markers would hardly show. Twice as many markers as are
+      // shown are asked for, as this scene's own are left out
+      Promise.all([ask(type, FOUND), type === "scene" ? ask("marker", MARKERS * 2) : null])
+        .then(([main, markers]) => { if (live) setAnswer({ main, markers }); });
       return () => { live = false; };
     }, [type, item.id, frame]);
 
     let body;
     if (loading || !answer) body = h(api.components.LoadingIndicator);
-    else if (answer.problem) body = h(Notice, { problem: answer.problem });
+    else if (answer.main.problem) body = h(Notice, { problem: answer.main.problem });
     else {
-      const results = answer.results.filter((result) => result.type === type && String(result.id) !== String(item.id));
+      const results = answer.main.results.filter((result) => String(result.id) !== String(item.id));
       const ids = results.map((result) => Number(result.id));
+      // markers StashNet doesn't index are just not shown
+      const markerIds = (answer.markers?.results || []).map((result) => String(result.id));
       const moments = Object.fromEntries(results.map((result) => [result.id, result.at]));
-      if (!ids.length) body = h("div", { className: "text-muted text-center" }, `No other ${type} in your library looks like this one.`);
-      else body = h(Moments.Provider, { value: moments }, h(type === "scene" ? SceneResults : ImageResults, { ids }));
+      if (!ids.length && !markerIds.length) body = h("div", { className: "text-muted text-center" }, `No other ${type} in your library looks like this one.`);
+      else if (type === "image") body = h(ImageResults, { ids });
+      else body = h(Moments.Provider, { value: moments }, h(SceneResults, { sceneIds: ids, markerIds, self: item.id }));
     }
     return h("div", { className: "stashnet-tabs-similar" },
       type === "scene" && h("div", null, h(Button, { variant: "secondary", onClick: () => setFrame(frameOnScreen()) }, "Compare the frame on screen")),
