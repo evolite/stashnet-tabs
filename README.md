@@ -3,6 +3,9 @@
 A [Stash](https://stashapp.cc) plugin that puts [StashNet](https://github.com/evolite/stashnet) on Stash's own pages,
 with Stash's own tabs, buttons and look.
 
+- **Visual search** in Stash's search box on Scenes, Images and Markers: type, then pick **Looks** above the results to
+  find what's in the picture, best match first (at most 500). Stash's filters, views, pages and totals work as always;
+  its sort order doesn't apply. Needs StashNet's **Visual search**.
 - **ID tab** on a scene or image page: who is in it, with how closely each face matches. Add a performer to the scene
   or image with one button; one that isn't in your Stash yet is created from the performer index first. Nothing is
   written until you press a button.

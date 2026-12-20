@@ -20,5 +20,7 @@ similar-tab.js
 similar-rank.js
 # the Similar tab of a scene or image
 similar-media.js
+# visual search in Stash's search box on the scene, image and marker lists
+search.js
 # putting the tabs on the scene and image pages
 tabs.js

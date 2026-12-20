@@ -10,12 +10,14 @@
   const SceneLines = React.createContext(null);
   const MarkerLines = React.createContext(null);
   const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 19).replace(/^00:0?/, "");
+  // in the tab, what it found; in a visual search, the moment that matched
   function SceneLine({ id }) {
-    const line = useContext(SceneLines)?.[id];
+    const inTab = useContext(SceneLines);
+    const line = inTab ? inTab[id] : visualOn() && { at: found.get(String(id)) };
     if (!line) return null;
     const facts = line.shared && sharedWords(line.shared);
     return h("div", { className: "stashnet-tabs-similar-why" }, facts && h("div", null, facts),
-      line.at ? h(Link, { to: `/scenes/${id}?t=${Math.floor(line.at)}` }, `Alike at ${clock(line.at)}`) : null);
+      line.at ? h(Link, { to: `/scenes/${id}?t=${Math.floor(line.at)}` }, `${inTab ? "Alike" : "Matches"} at ${clock(line.at)}`) : null);
   }
   function MarkerLine({ id }) {
     const facts = useContext(MarkerLines)?.[id];
