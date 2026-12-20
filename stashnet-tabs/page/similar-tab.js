@@ -42,14 +42,9 @@
     }));
   }
 
-  // the tags clicked off in the Same Type plugin, until some are here
-  function oldOff() {
-    try { return JSON.parse(localStorage.getItem(`${OLD_PLUGIN}-off`)) || []; } catch { return []; }
-  }
-
   function Similar({ performer }) {
     const { LoadingIndicator } = api.components;
-    const [off, setOff] = useState(() => stored("off", oldOff()));  // the tags that don't count
+    const [off, setOff] = useState(() => stored("off", []));  // the tags that don't count
     const { said, say } = useJudged(performer.id);
     useEffect(() => store("off", off), [off]);
 

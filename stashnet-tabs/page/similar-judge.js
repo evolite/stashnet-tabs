@@ -1,6 +1,6 @@
   // Your own say on a pair: 1 they're the same type, 0 they aren't. Kept as one JSON text in the plugin's settings in
   // Stash, {"107|134": 1}, so every browser has it and the library isn't touched.
-  const JUDGED = gql(`query StashNetTabsJudged { configuration { plugins(include: ["${PLUGIN}", "${OLD_PLUGIN}"]) } }`);
+  const JUDGED = gql(`query StashNetTabsJudged { configuration { plugins(include: ["${PLUGIN}"]) } }`);
   const JUDGE = gql(`mutation StashNetTabsJudge($input: Map!) { configurePlugin(plugin_id: "${PLUGIN}", input: $input) }`);
   const judging = { pairs: null, listeners: new Set(), last: Promise.resolve() };
 
@@ -11,13 +11,8 @@
     judging.pairs = pairs;
     judging.listeners.forEach((listener) => listener(pairs));
   };
-  // this plugin's settings. Until a say is saved here, the says are those made in the Same Type plugin, which this tab
-  // replaces
-  const readJudged = (client) => client.query({ query: JUDGED, fetchPolicy: "network-only" }).then(({ data }) => {
-    const own = data.configuration.plugins?.[PLUGIN] || {};
-    const old = data.configuration.plugins?.[OLD_PLUGIN]?.judged;
-    return !own.judged && old ? { ...own, judged: old } : own;
-  });
+  const readJudged = (client) => client.query({ query: JUDGED, fetchPolicy: "network-only" })
+    .then(({ data }) => data.configuration.plugins?.[PLUGIN] || {});
   function pairsIn(settings) {
     if (!settings.judged) return {};
     return JSON.parse(settings.judged);  // a text that doesn't read fails the save, rather than losing what it held

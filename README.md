@@ -10,9 +10,7 @@ with Stash's own tabs, buttons and look.
   has been played is compared by the frame on screen. Needs StashNet's **Visual search**.
 - **Similar tab** on a performer page: who else in your library matches them on face, gender, ethnicity, height, age,
   breast size, body, hair, eyes and fake/natural, with how well in each. Click a tag off to look wider, and say
-  **Same type** or **Not the same type** on a card; those are kept in the plugin's settings. It replaces the
-  [Same Type](https://github.com/evolite/lookalikes) plugin and takes over what you said there: uninstall that one, or
-  its tab shows instead.
+  **Same type** or **Not the same type** on a card; those are kept in the plugin's settings.
 
 It needs the StashNet plugin with **Performers** on; without it the ID tab stays hidden.
 
