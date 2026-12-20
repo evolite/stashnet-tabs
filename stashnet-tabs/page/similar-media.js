@@ -125,10 +125,11 @@
     useEffect(() => {
       let live = true;
       setAnswer(null);
-      alikeTo(type, item, frame).catch((error) => {
+      const show = (next) => { if (live) setAnswer(next); };
+      alikeTo(type, item, frame).then(show, (error) => {
         console.error("[StashNet Tabs]", error);
-        return { problem: "failed" };
-      }).then((next) => { if (live) setAnswer(next); });
+        show({ problem: "failed" });
+      });
       return () => { live = false; };
     }, [type, item.id, frame]);
 
