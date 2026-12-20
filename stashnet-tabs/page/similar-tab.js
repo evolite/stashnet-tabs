@@ -1,8 +1,8 @@
   const MOST = 12;
   const STASHNET_STATES = {
-    missing: ["Similar needs StashNet, which compares the performers. Install it from Settings → Plugins.", STASHNET_DOCS],
+    missing: ["Similar needs StashNet, which does the comparing. Install it from Settings → Plugins.", STASHNET_DOCS],
     too_old: ["Similar needs a newer StashNet. Update it in Settings → Plugins.", null],
-    failed: ["StashNet couldn't compare performers just now. Stash's log says why.", null],
+    failed: ["StashNet couldn't compare just now. Stash's log says why.", null],
   };
 
   function Notice({ problem }) {

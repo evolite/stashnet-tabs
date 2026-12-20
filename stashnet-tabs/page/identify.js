@@ -1,21 +1,8 @@
   // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the item with the time it
   // is at, so StashNet also reads the 12 seconds around it. A picture sends itself; a clip or scene its playhead too.
-  const MAX_EDGE = 1280;
   function identify(type, id) {
-    const media = document.querySelector(".VideoPlayer video, .image-container video, .image-container img");
-    const args = { mode: "identify", item: { type, id } };
-    const video = media?.tagName === "VIDEO";
-    if (video) args.item.at = media.currentTime;
-    const width = video ? media.videoWidth : media?.naturalWidth;
-    const height = video ? media.videoHeight : media?.naturalHeight;
-    if (media && width > 0 && (video ? media.readyState >= 2 : media.complete)) {
-      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
-      args.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
-    }
+    const { at, image } = frameOnScreen();
+    const args = { mode: "identify", item: { type, id, ...(at !== undefined && { at }) }, ...(image && { image }) };
     return stashnet.ask(args);
   }
 

@@ -93,16 +93,38 @@
 
   const stashnet = stashNetClient(run);
 
-  // whether StashNet is there and can identify; the buttons stay hidden when it isn't
-  let readyAsked = null;
-  const ready = () => readyAsked || (readyAsked = stashnet.health().then((health) => stashnet.can(health, "identify"), () => false));
-  function useReady() {
+  // what's on screen on a scene or image page: { at } a video's playhead, { image } the frame as base64 JPEG
+  const MAX_EDGE = 1280;
+  function frameOnScreen() {
+    const media = document.querySelector(".VideoPlayer video, .image-container video, .image-container img");
+    const video = media?.tagName === "VIDEO";
+    const frame = video ? { at: media.currentTime } : {};
+    const width = video ? media.videoWidth : media?.naturalWidth;
+    const height = video ? media.videoHeight : media?.naturalHeight;
+    if (media && width > 0 && (video ? media.readyState >= 2 : media.complete)) {
+      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
+      frame.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }
+    return frame;
+  }
+
+  // whether StashNet is there and offers a mode; a tab stays hidden when it doesn't
+  let healthAsked = null;
+  const offers = (mode) => {
+    healthAsked ||= stashnet.health().catch(() => null);
+    return healthAsked.then((health) => stashnet.can(health, mode));
+  };
+  function useReady(mode) {
     const [on, setOn] = React.useState(false);
     React.useEffect(() => {
       let live = true;
-      ready().then((can) => live && setOn(can));
+      offers(mode).then((can) => live && setOn(can));
       return () => { live = false; };
-    }, []);
+    }, [mode]);
     return on;
   }
 

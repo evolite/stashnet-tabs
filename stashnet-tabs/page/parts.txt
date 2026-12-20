@@ -16,5 +16,7 @@ similar-judge.js
 similar-cards.js
 # the tab's contents, and the tab in Stash's own tab bar
 similar-tab.js
+# the Similar tab of a scene or image
+similar-media.js
 # putting the tabs on the scene and image pages
 tabs.js

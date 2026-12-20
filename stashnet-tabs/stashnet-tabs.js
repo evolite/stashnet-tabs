@@ -94,16 +94,38 @@
 
   const stashnet = stashNetClient(run);
 
-  // whether StashNet is there and can identify; the buttons stay hidden when it isn't
-  let readyAsked = null;
-  const ready = () => readyAsked || (readyAsked = stashnet.health().then((health) => stashnet.can(health, "identify"), () => false));
-  function useReady() {
+  // what's on screen on a scene or image page: { at } a video's playhead, { image } the frame as base64 JPEG
+  const MAX_EDGE = 1280;
+  function frameOnScreen() {
+    const media = document.querySelector(".VideoPlayer video, .image-container video, .image-container img");
+    const video = media?.tagName === "VIDEO";
+    const frame = video ? { at: media.currentTime } : {};
+    const width = video ? media.videoWidth : media?.naturalWidth;
+    const height = video ? media.videoHeight : media?.naturalHeight;
+    if (media && width > 0 && (video ? media.readyState >= 2 : media.complete)) {
+      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
+      frame.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }
+    return frame;
+  }
+
+  // whether StashNet is there and offers a mode; a tab stays hidden when it doesn't
+  let healthAsked = null;
+  const offers = (mode) => {
+    healthAsked ||= stashnet.health().catch(() => null);
+    return healthAsked.then((health) => stashnet.can(health, mode));
+  };
+  function useReady(mode) {
     const [on, setOn] = React.useState(false);
     React.useEffect(() => {
       let live = true;
-      ready().then((can) => live && setOn(can));
+      offers(mode).then((can) => live && setOn(can));
       return () => { live = false; };
-    }, []);
+    }, [mode]);
     return on;
   }
 
@@ -118,22 +140,9 @@
 
   // The same question StashGifs' Who's this? asks: the frame on screen (counts double) and the item with the time it
   // is at, so StashNet also reads the 12 seconds around it. A picture sends itself; a clip or scene its playhead too.
-  const MAX_EDGE = 1280;
   function identify(type, id) {
-    const media = document.querySelector(".VideoPlayer video, .image-container video, .image-container img");
-    const args = { mode: "identify", item: { type, id } };
-    const video = media?.tagName === "VIDEO";
-    if (video) args.item.at = media.currentTime;
-    const width = video ? media.videoWidth : media?.naturalWidth;
-    const height = video ? media.videoHeight : media?.naturalHeight;
-    if (media && width > 0 && (video ? media.readyState >= 2 : media.complete)) {
-      const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
-      args.image = canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
-    }
+    const { at, image } = frameOnScreen();
+    const args = { mode: "identify", item: { type, id, ...(at !== undefined && { at }) }, ...(image && { image }) };
     return stashnet.ask(args);
   }
 
@@ -489,9 +498,9 @@
 
   const MOST = 12;
   const STASHNET_STATES = {
-    missing: ["Similar needs StashNet, which compares the performers. Install it from Settings → Plugins.", STASHNET_DOCS],
+    missing: ["Similar needs StashNet, which does the comparing. Install it from Settings → Plugins.", STASHNET_DOCS],
     too_old: ["Similar needs a newer StashNet. Update it in Settings → Plugins.", null],
-    failed: ["StashNet couldn't compare performers just now. Stash's log says why.", null],
+    failed: ["StashNet couldn't compare just now. Stash's log says why.", null],
   };
 
   function Notice({ problem }) {
@@ -605,24 +614,104 @@
     return Array.isArray(next) ? React.cloneElement(node, undefined, ...next) : React.cloneElement(node, undefined, next);
   }
   api.patch.after("PerformerPage", (...args) => swapTabs(args.at(-1)));
-  function TabLink() {
-    return useReady() ? h(Nav.Item, null, h(Nav.Link, { eventKey: TAB }, "ID")) : null;
+  // The Similar tab of a scene or image: what StashNet's similar mode finds, in Stash's own grid of scene or image
+  // cards. A picture is compared as StashNet indexed it; a scene that has been played by the frame on screen.
+  const SCENE_SIMILAR = "scene-stashnet-similar-panel";
+  const IMAGE_SIMILAR = "image-stashnet-similar-panel";
+  const FOUND = 24;
+
+  // { id: seconds } of the scenes that look alike at one moment, for the line on their cards; null outside the tab
+  const Moments = React.createContext(null);
+  const clock = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 19).replace(/^00:0?/, "");
+  function Moment({ id }) {
+    const at = useContext(Moments)?.[id];
+    return at ? h("div", { className: "stashnet-tabs-similar-why" }, h(Link, { to: `/scenes/${id}?t=${Math.floor(at)}` }, `Alike at ${clock(at)}`)) : null;
   }
-  function TabPane({ scene }) {
-    return useReady() ? h(Tab.Pane, { eventKey: TAB }, h(Identify, { type: "scene", item: scene })) : null;
+  api.patch.after("SceneCard.Details", (...args) => h(React.Fragment, null, args.at(-1), h(Moment, { id: args[0].scene.id })));
+
+  const NO_SELECTION = new Set();
+  function SceneResults({ ids }) {
+    const { data, previousData } = api.GQL.useFindScenesQuery({ variables: { scene_ids: ids, filter: { per_page: -1 } } });
+    const found = (data || previousData)?.findScenes.scenes;
+    if (!found) return h(api.components.LoadingIndicator);
+    const byId = new Map(found.map((scene) => [Number(scene.id), scene]));
+    return h(api.components.SceneCardGrid, {
+      scenes: ids.map((id) => byId.get(id)).filter(Boolean), selectedIds: NO_SELECTION, zoomIndex: 0, onSelectChange: () => {},
+    });
+  }
+  function ImageResults({ ids }) {
+    const { data, previousData } = api.GQL.useFindImagesQuery({ variables: { image_ids: ids, filter: { per_page: -1 } } });
+    const byId = new Map(((data || previousData)?.findImages.images || []).map((image) => [Number(image.id), image]));
+    const images = ids.map((id) => byId.get(id)).filter(Boolean);
+    const lightbox = api.hooks.useLightbox({ images, showNavigation: false });
+    if (!images.length) return h(api.components.LoadingIndicator);
+    const onPreview = (index, event) => {
+      event.preventDefault();
+      lightbox({ initialIndex: index });
+    };
+    return h(api.components.ImageCardGrid, { images, selectedIds: NO_SELECTION, zoomIndex: 0, onSelectChange: () => {}, onPreview });
+  }
+
+  // the frame to compare by: a scene's, once it has been played; otherwise StashNet's own picture of the item
+  const playedFrame = (type) => {
+    const frame = type === "scene" ? frameOnScreen() : {};
+    return frame.at > 1 ? frame : {};
+  };
+
+  function SimilarMedia({ type, item }) {
+    const loading = api.hooks.useLoadComponents([type === "scene" ? api.loadableComponents.SceneList : api.loadableComponents.Images]);
+    const [frame, setFrame] = useState(() => playedFrame(type));
+    const [answer, setAnswer] = useState(null);
+    useEffect(() => {
+      let live = true;
+      setAnswer(null);
+      const asked = { type, id: item.id, ...(frame.at !== undefined && { at: frame.at }) };
+      askStashNet({ mode: "similar", item: asked, types: [type], limit: FOUND, ...(frame.image && { image: frame.image }) })
+        .then((next) => { if (live) setAnswer(next); });
+      return () => { live = false; };
+    }, [type, item.id, frame]);
+
+    let body;
+    if (loading || !answer) body = h(api.components.LoadingIndicator);
+    else if (answer.problem) body = h(Notice, { problem: answer.problem });
+    else {
+      const results = answer.results.filter((result) => result.type === type && String(result.id) !== String(item.id));
+      const ids = results.map((result) => Number(result.id));
+      const moments = Object.fromEntries(results.map((result) => [result.id, result.at]));
+      if (!ids.length) body = h("div", { className: "text-muted text-center" }, `No other ${type} in your library looks like this one.`);
+      else body = h(Moments.Provider, { value: moments }, h(type === "scene" ? SceneResults : ImageResults, { ids }));
+    }
+    return h("div", { className: "stashnet-tabs-similar" },
+      type === "scene" && h("div", null, h(Button, { variant: "secondary", onClick: () => setFrame(frameOnScreen()) }, "Compare the frame on screen")),
+      body);
+  }
+
+  // the tabs on a scene or image page: [key, title, the StashNet mode it needs, its content]
+  const tabsOf = (type, item) => [
+    [type === "scene" ? TAB : IMAGE_TAB, "ID", "identify", () => h(Identify, { type, item })],
+    [type === "scene" ? SCENE_SIMILAR : IMAGE_SIMILAR, "Similar", "similar", () => h(SimilarMedia, { key: item.id, type, item })],
+  ];
+
+  function TabLink({ tab: [key, title, mode] }) {
+    return useReady(mode) ? h(Nav.Item, null, h(Nav.Link, { eventKey: key }, title)) : null;
+  }
+  function TabPane({ tab: [key, , mode, content] }) {
+    return useReady(mode) ? h(Tab.Pane, { eventKey: key, mountOnEnter: true }, content()) : null;
   }
   api.patch.before("ScenePage.Tabs", function (props) {
-    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabLink, { key: "stashnet-tabs" })) }];
+    const links = tabsOf("scene", {}).map((tab) => h(TabLink, { key: tab[0], tab }));
+    return [{ ...props, children: h(React.Fragment, null, props.children, links) }];
   });
   api.patch.before("ScenePage.TabContent", function (props) {
-    return [{ ...props, children: h(React.Fragment, null, props.children, h(TabPane, { key: "stashnet-tabs", scene: props.scene })) }];
+    const panes = tabsOf("scene", props.scene).map((tab) => h(TabPane, { key: tab[0], tab }));
+    return [{ ...props, children: h(React.Fragment, null, props.children, panes) }];
   });
 
   // Stash only lets a plugin add a tab on the scene page. The image page's tab bar is Stash's own, so the tab is
   // drawn into it from inside the Details panel: the link in the bar and the pane beside the other panes. Stash's
   // Tab.Pane hides its tab container from what's inside it, so the link asks the bar for its select function (the
   // nearest function a React context provider above the bar holds), which switches the open tab as Stash's own
-  // links do. Without it (Stash changed), Identify Performer stays under the details.
+  // links do. Without it (Stash changed), the image page gets no tabs.
   const IMAGE_TAB = "image-stashnet-id-panel";
   function tabSelect(nav) {
     const key = Object.keys(nav).find((name) => name.startsWith("__reactFiber$"));
@@ -631,34 +720,44 @@
     }
     return null;
   }
-  function ImageIdentify({ image }) {
-    const on = useReady();
+  // one tab drawn into Stash's bar; its content mounts when first opened and then stays, as Stash's panes do
+  function ImageTab({ tab: [key, title, mode, content], bars, open, setOpen }) {
+    const on = useReady(mode);
+    const [seen, setSeen] = React.useState(false);
+    const { createPortal } = api.ReactDOM;
+    if (!on) return null;
+    const shown = open === key;
+    const select = (event) => {
+      event.preventDefault();
+      setSeen(true);
+      setOpen(key);
+      bars.select(key, event);
+    };
+    return h(React.Fragment, null,
+      createPortal(h("a", {
+        href: "#", role: "tab", "data-stashnet-tabs": true, className: `nav-item nav-link${shown ? " active" : ""}`, onClick: select,
+      }, title), bars.nav),
+      createPortal(h("div", { role: "tabpanel", className: `fade tab-pane${shown ? " active show" : ""}` }, seen && content()), bars.content));
+  }
+  function ImageTabs({ image }) {
     const spot = React.useRef(null);
     const [bars, setBars] = React.useState(null);
-    const [open, setOpen] = React.useState(false);
+    const [open, setOpen] = React.useState(null);
     React.useEffect(() => {
       const tabs = spot.current?.closest(".tab-content")?.parentElement;
       const nav = tabs?.querySelector(".nav-tabs"), content = tabs?.querySelector(".tab-content");
       const select = nav && tabSelect(nav);
       setBars(select ? { nav, content, select } : null);
       if (!select) return undefined;
-      // any other tab opening closes this one
-      const other = (event) => { if (!event.target.closest("[data-stashnet-tabs]")) setOpen(false); };
+      // any other tab opening closes ours
+      const other = (event) => { if (!event.target.closest("[data-stashnet-tabs]")) setOpen(null); };
       nav.addEventListener("click", other);
       return () => nav.removeEventListener("click", other);
-    }, [on]);
-    const identify = h(Identify, { type: "image", item: image });
-    const { createPortal } = api.ReactDOM;
-    if (!on) return null;
-    if (!bars) return h("div", { className: "mt-3", ref: spot }, h("h5", null, "Identify Performer"), identify);
+    }, []);
     return h(React.Fragment, null, h("span", { ref: spot }),
-      createPortal(h("a", {
-        href: "#", role: "tab", "data-stashnet-tabs": true, className: `nav-item nav-link${open ? " active" : ""}`,
-        onClick: (event) => { event.preventDefault(); setOpen(true); bars.select(IMAGE_TAB, event); },
-      }, "ID"), bars.nav),
-      createPortal(h("div", { role: "tabpanel", className: `fade tab-pane${open ? " active show" : ""}` }, identify), bars.content));
+      bars && tabsOf("image", image).map((tab) => h(ImageTab, { key: tab[0], tab, bars, open, setOpen })));
   }
   api.patch.after("ImageDetailPanel", function (props, ...rest) {
-    return h(React.Fragment, null, rest[rest.length - 1], h(ImageIdentify, { key: "stashnet-tabs", image: props.image }));
+    return h(React.Fragment, null, rest[rest.length - 1], h(ImageTabs, { key: `stashnet-tabs-${props.image.id}`, image: props.image }));
   });
 })();
