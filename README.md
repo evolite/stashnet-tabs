@@ -1,6 +1,6 @@
 # StashNet Tabs
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/stashnet-tabs/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/stashnet-tabs)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/stashnet-tabs/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/stashnet-tabs) [![Quality gate](https://sonar.slashdir.net/api/project_badges/measure?project=stashnet-tabs&metric=alert_status&token=sqb_110f1f03efb4337fd2b5e1b6f309166fb7aaca84)](https://sonar.slashdir.net/dashboard?id=stashnet-tabs) [![Security rating](https://sonar.slashdir.net/api/project_badges/measure?project=stashnet-tabs&metric=security_rating&token=sqb_110f1f03efb4337fd2b5e1b6f309166fb7aaca84)](https://sonar.slashdir.net/dashboard?id=stashnet-tabs)
 
 A [Stash](https://stashapp.cc) plugin that puts [StashNet](https://github.com/evolite/stashnet) on Stash's own pages,
 with Stash's own tabs, buttons and look.
