@@ -1,6 +1,6 @@
 # StashNet Tabs
 
-[![Dependabot enabled](https://img.shields.io/badge/Dependabot-enabled-brightgreen?logo=dependabot)](https://github.com/evolite/stashnet-tabs/blob/HEAD/.github/dependabot.yml) [![License](https://img.shields.io/github/license/evolite/stashnet-tabs)](https://github.com/evolite/stashnet-tabs/blob/main/LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/evolite/stashnet-tabs/badge)](https://scorecard.dev/viewer/?uri=github.com/evolite/stashnet-tabs)
 
 A [Stash](https://stashapp.cc) plugin that puts [StashNet](https://github.com/evolite/stashnet) on Stash's own pages,
 with Stash's own tabs, buttons and look.
