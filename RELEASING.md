@@ -6,6 +6,6 @@ Before you run it, add the new version's section to `RELEASE_NOTES.md` (see the 
 2. Run the Release workflow: **Actions → Release → Run workflow**, and pick patch, minor or major. Or:
    `gh workflow run release.yml -R evolite/stashnet-tabs -f bump=patch`
 3. It tags the next version, bumps the version in the plugin files, publishes the release and updates the plugin index. Then `git pull --ff-only`.
-   The index update needs the secret `CODEBERG_TOKEN`.
+   The index updates need the secrets `CODEBERG_TOKEN` and `STASH_INDEX_KEY`.
 
 Never tag or bump versions by hand.
