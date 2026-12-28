@@ -23,4 +23,4 @@ It needs the StashNet plugin with **Performers** on; without it the ID tab stays
 Install: add `https://surging9143.codeberg.page/index.yml` under Settings → Plugins → Available Plugins once a release
 is out; until then copy `stashnet-tabs/` into Stash's plugins folder and reload plugins.
 
-[MIT licensed](LICENSE).
+[GPL-3.0 licensed](LICENSE).
